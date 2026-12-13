@@ -1,6 +1,6 @@
 # Phase 4.5 人像分析、美颜与独立照片
 
-2026-12-13 · 4.5.1 为技术验证。4.5.2 已接入[逐帧分析](../references/faces.md)，4.5.3 支持[本地档案与参数校准](../references/profiles.md)。精修画面在 4.5.4 接入。
+2026-12-13 · 4.5.1 为技术验证。4.5.2 已接入[逐帧分析](../references/faces.md)，4.5.3 支持[本地档案与参数校准](../references/profiles.md)。4.5.4 已接入[静态精修与多档对比](../references/retouch.md)。
 
 ## 选择与证据
 

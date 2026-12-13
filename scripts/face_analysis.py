@@ -131,7 +131,7 @@ def coverage_count(ovals):
     return np.count_nonzero(ovals,axis=0) if ovals else None
 
 
-def analyze(src, models, destination, limit=960, details=False, *, observe=None):
+def analyze(src, models, destination, limit=960, details=False, *, observe=None, forehead=False):
     if not 320 <= limit <= 2160:
         raise ValueError("analysis size must be 320..2160")
     paths = {k: str(verified(models,k)) for k in ("landmarks","segments","matching")}
@@ -173,6 +173,17 @@ def analyze(src, models, destination, limit=960, details=False, *, observe=None)
         return cv2.fillConvexPoly(np.zeros(shape,np.uint8),
                                   cv2.convexHull(vertices.round().astype(np.int32)), 255)
 
+    def contour(points, shape):
+        if forehead:
+            # Extend only the upper contour along the face axis. Segmentation
+            # still clips it to facial skin and the other faces stay protected.
+            axis = points[10]-points[152]
+            length = max(float(np.linalg.norm(axis)), 1.)
+            along = (points-points[10]) @ axis / (length*length)
+            amount = np.clip(1+along/.27,0,1)
+            points = points + .115*amount[:,None]*axis
+        return region(points, "FACE_OVAL", shape)
+
     def skin(frame, points, oval, occupied):
         h,w = oval.shape
         x,y,bw,bh = cv2.boundingRect(oval)
@@ -189,7 +200,7 @@ def analyze(src, models, destination, limit=960, details=False, *, observe=None)
         guard = np.zeros_like(oval)
         for part in ("LEFT_EYE","RIGHT_EYE","LEFT_EYEBROW","RIGHT_EYEBROW","LIPS"):
             guard |= region(points, part, oval.shape)
-        pad = max(1,round(bw*.035))
+        pad = max(1,round(bw*(.012 if forehead else .035)))
         mask[cv2.dilate(guard,np.ones((2*pad+1,)*2,np.uint8))>0] = 0
         return mask
 
@@ -212,7 +223,7 @@ def analyze(src, models, destination, limit=960, details=False, *, observe=None)
             cut = previous is not None and cv2.absdiff(small,previous).mean() > 55
             previous = small
             faces = locate(frame)
-            ovals = [region(p,"FACE_OVAL",frame.shape[:2]) for _,_,p in faces]
+            ovals = [contour(p,frame.shape[:2]) for _,_,p in faces]
             occupied = coverage_count(ovals)
             row = dict(frame=count,time=t,cut=bool(cut),size=list(frame.shape[1::-1]),faces=[])
             accepted = []
