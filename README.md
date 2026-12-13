@@ -2,7 +2,15 @@
 
 让 Astra 先看素材，与你确认创作方向，再在本地剪出可继续修改的作品。
 
-**当前为 Phase 2.5 调色版。** 已支持本地收料、抽样、素材记录、提案证据和分版本确认。Astra 负责看素材和写方案。CLI 本身不会调用云端模型。确认后可按[时间线手册](references/timeline.md)生成预览与 SDR 成片。完整自主审片与工程打包尚在后续阶段。
+**当前为 Phase 3 内部 MVP。** 已支持本地收料、抽样、素材记录、提案证据和分版本确认。Astra 负责看素材和写方案。CLI 本身不会调用云端模型。确认后可按[时间线手册](references/timeline.md)生成预览与 SDR 成片。已接入[审片、局部修订与工程打包](references/workflow.md)。创作审阅需由 Astra 实际观看和听审，脚本负责检测、定位和校验。
+
+## 从预览到交付
+
+1. 完成预览后运行 screen，查看文件、关键画面、听审副本和技术提示。Astra 记录 verdict 并处理发现的问题。
+2. 用户指定局部修改时，用 locate 定位镜头，以 revise 比较修改前后清单，用 produce 重做并复看受影响区间。
+3. 正式质量版本通过独立审阅后用 deliver 登记。按需 pack 导出工程目录，含可复用原片、LUT 和已登记成片。不要将含私人素材的工程分享给无关人员。
+
+本机是默认执行环境。用户主动上传素材供 Cloud 剪辑时，可在仓库外建立独立临时工程。先检查上传是否完整及磁盘余量，按相同确认流程创作。交付时区分成片、预览与私人归档，避免把云端临时目录当作长期存储。
 
 ## 调色
 
@@ -10,7 +18,7 @@
 
 ## 运行前期流程
 
-需要 Python 3.10+、FFmpeg 和 ffprobe。渲染基线在 FFmpeg 7.1.5 验证，需要 libx264，文字需要 drawtext 和对应字体，HDR 输入需要 zscale、tonemap。新调色路径按需使用 lut3d、blend、gblur、noise，样帧分析使用 histogram、waveform、vectorscope。无需第三方 Python 包。让 Codex 读取 [SKILL.md](SKILL.md)，提供工程与候选目录，要求先给方案。也可在仓库根目录手动检查：
+需要 Python 3.10+、FFmpeg 和 ffprobe。渲染基线在 FFmpeg 7.1.5 验证，使用 libx264，审片使用 blackdetect、silencedetect、volumedetect，文字需要 drawtext 和对应字体，HDR 输入需要 zscale、tonemap。新调色路径按需使用 lut3d、blend、gblur、noise，样帧分析使用 histogram、waveform、vectorscope。无需第三方 Python 包。让 Codex 读取 [SKILL.md](SKILL.md)，提供工程与候选目录，要求先给方案。也可在仓库根目录手动检查：
 
 ```sh
 python scripts/cutroom.py doctor

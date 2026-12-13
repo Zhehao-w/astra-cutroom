@@ -105,6 +105,7 @@ def scan(p, root, folder, checkpoint):
     if changed or issues != p["issues"]:
         p["active"] = None
         old = "analysis"
+    p.pop("bundled", None)
     p.update(stage=old if assets else "intake", root=str(root), assets=assets, issues=issues)
     return {"assets": assets, "issues": issues, "stage": p["stage"]}
 

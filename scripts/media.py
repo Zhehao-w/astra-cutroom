@@ -38,7 +38,7 @@ def doctor():
             info["missing"].append(tool)
     if "ffmpeg" in info:
         for flag, names in {
-            "filters": "scale pad tile zscale tonemap lut3d blend gblur noise histogram waveform vectorscope volumedetect subtitles drawtext",
+            "filters": "scale pad tile zscale tonemap lut3d blend gblur noise histogram waveform vectorscope blackdetect silencedetect volumedetect subtitles drawtext",
             "decoders": "h264 hevc aac prores av1 vp9 opus",
             "encoders": "png pcm_s16le libx264 libx265 aac h264_nvenc h264_videotoolbox",
         }.items():

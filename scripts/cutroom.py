@@ -1,10 +1,12 @@
-"""Astra Cutroom — local intake and proposal CLI."""
+"""Astra Cutroom — local editing and review CLI."""
 import argparse
 import json
 from pathlib import Path
 import subprocess
 import sys
 
+import bundle
+import workflow
 import color_review
 import grade
 import media
@@ -18,6 +20,30 @@ def parser():
     root.add_argument("-p", "--project", type=Path, default=Path.cwd())
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor")
+    cmd = commands.add_parser("locate")
+    cmd.add_argument("render_id")
+    cmd.add_argument("--at", type=float)
+    cmd.add_argument("--query")
+    cmd = commands.add_parser("screen")
+    cmd.add_argument("render_id")
+    cmd.add_argument("--at", type=float, action="append")
+    cmd = commands.add_parser("verdict")
+    cmd.add_argument("render_id")
+    cmd.add_argument("decision", choices=("pass", "revise"))
+    cmd.add_argument("notes", type=Path)
+    cmd = commands.add_parser("revise")
+    cmd.add_argument("render_id")
+    cmd.add_argument("timeline", type=Path)
+    cmd.add_argument("--allow", action="append", required=True)
+    cmd.add_argument("--feedback", required=True)
+    cmd.add_argument("--resolution")
+    cmd = commands.add_parser("produce")
+    cmd.add_argument("digest")
+    cmd.add_argument("--final", action="store_true")
+    commands.add_parser("deliver").add_argument("render_id")
+    cmd = commands.add_parser("pack")
+    cmd.add_argument("directory", type=Path)
+    cmd.add_argument("--exclude", type=Path)
     cmd = commands.add_parser("color-check")
     cmd.add_argument("render_id")
     cmd.add_argument("--at", type=float, action="append")
@@ -91,11 +117,30 @@ def status(p, verify):
     report["retry"] = [t["spec"] for t in p["tasks"].values()
                        if t["status"] in ("failed", "running") and t["spec"]["source"] in p["assets"]]
     report["renders"] = p.get("renders", {})
+    report["workflow"] = workflow.summary(p)
     return report
 
 
 def dispatch(a, p, folder, checkpoint):
     cmd = a.command
+    if cmd == "locate":
+        return workflow.locate(p, folder, a.render_id, a.at, a.query)
+    if cmd == "screen":
+        return workflow.screen(p, folder, a.render_id, a.at)
+    if cmd == "verdict":
+        return workflow.verdict(p, folder, a.render_id, a.decision, project.read(a.notes))
+    if cmd == "revise":
+        return workflow.revise(p, folder, a.render_id, project.read(a.timeline),
+                               a.allow, a.feedback, a.resolution)
+    if cmd == "produce":
+        digest = workflow.one(p.get("timelines", {}), a.digest)
+        draft = p["timelines"][digest]
+        timeline.require(timeline.fingerprint(draft) == digest, "damaged timeline")
+        return render.execute(p, folder, draft, not a.final, checkpoint)
+    if cmd == "deliver":
+        return workflow.deliver(p, folder, a.render_id)
+    if cmd == "pack":
+        return bundle.pack(p, folder, a.directory, project.read(a.exclude) if a.exclude else {})
     if cmd == "color-check":
         return color_review.audit(p, folder, a.render_id, a.at)
     if cmd == "lut-import":
@@ -169,10 +214,11 @@ def main(a):
         p = project.read(path)
         if p["schema"] != 1:
             raise ValueError("unsupported project schema")
+        bundle.rebase(p, folder)
         def checkpoint():
-            project.save(path, p)
+            project.save(path, bundle.portable_state(p))
         result = dispatch(a, p, folder, checkpoint)
-        if a.command not in ("status", "search", "timeline", "color", "color-check", "lut-create", "lut-import"):
+        if a.command not in ("status", "locate", "pack", "search", "timeline", "color", "color-check", "lut-create", "lut-import"):
             checkpoint()
         return result
 
