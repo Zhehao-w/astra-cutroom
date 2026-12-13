@@ -24,6 +24,10 @@ def parser():
     commands.add_parser("portrait-doctor").add_argument("--models", type=Path)
     import profiles
     profiles.register(commands.add_parser("profile"))
+    cmd = commands.add_parser("photos")
+    cmd.add_argument("plan", type=Path)
+    cmd.add_argument("directory", type=Path)
+    cmd.add_argument("--models", type=Path)
     cmd = commands.add_parser("retouch")
     cmd.add_argument("photo", type=Path)
     cmd.add_argument("directory", type=Path)
@@ -235,6 +239,12 @@ def dispatch(a, p, folder, checkpoint):
 
 
 def main(a):
+    if a.command == "photos":
+        try:
+            import photos
+            return photos.batch(a)
+        except ImportError as exc:
+            raise ValueError("photos needs Pillow") from exc
     if a.command == "retouch-video":
         try:
             import video_retouch
@@ -289,7 +299,11 @@ if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     try:
-        print(json.dumps(main(parser().parse_args()), ensure_ascii=False, allow_nan=False))
+        args = parser().parse_args()
+        result = main(args)
+        print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+        if args.command == "photos" and result["failed"]:
+            sys.exit(1)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(json.dumps({"error": str(error)}, ensure_ascii=False), file=sys.stderr)
         sys.exit(1)

@@ -198,5 +198,8 @@ def preview(a):
             board.paste(Image.fromarray(frame).crop(box),(x,y+34))
             draw.text((x+4,y+3),name.upper(),fill="#e8effa",font_size=18)
         board.save(a.directory/"compare.png",icc_profile=icc)
+    boxes = {str(f["track"]):f["box"] for f in faces if f["track"] in chosen}
+    selection = dict(sha256=digest,size=a.size,faces=sorted(chosen),boxes=boxes)
     return {"directory":str(a.directory),"size":record["size"],"selected":sorted(chosen),
+            "selection":selection,
             "variants":variants,"comparison":a.compare}
