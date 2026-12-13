@@ -7,6 +7,7 @@ import tempfile
 import uuid
 
 import media
+import portrait_privacy
 import project
 from portrait import MODELS
 from timeline import fingerprint, require
@@ -16,12 +17,17 @@ CONTROLS = ("smooth", "blemish", "light", "warmth", "under_eye", "teeth", "eyes"
 SIGNED = {"light", "warmth", "eyes", "jaw", "jaw_angle", "cheek", "chin_width", "chin_length", "nose"}
 FORMAT = "cutroom-look-v1"
 SCHEMA = "cutroom-private-v1"
-FILE = "portraits.private.json"
+FILE = portrait_privacy.VAULT
 
 
 def register(parser):
     parser.add_argument("--vault", type=Path)
     commands = parser.add_subparsers(dest="action", required=True)
+    cmd = commands.add_parser("temporary")
+    for arg in ("look","override","photo","after","models","output"):
+        cmd.add_argument("--"+arg,type=Path)
+    cmd.add_argument("--face",type=int)
+    cmd.add_argument("--after-face",type=int)
     commands.add_parser("init")
     commands.add_parser("list")
     commands.add_parser("check").add_argument("file", type=Path)
@@ -63,7 +69,11 @@ def controls(raw):
 
 
 def read_look(path):
-    obj = project.read(path)
+    def unique(pairs):
+        obj = dict(pairs)
+        require(len(obj)==len(pairs),"duplicate preference fields")
+        return obj
+    obj = json.loads(path.read_text(encoding="utf-8-sig"),object_pairs_hook=unique)
     require(type(obj) is dict and set(obj) == {"format","controls"} and obj["format"] == FORMAT,
             "expected a preferences-only file")
     return controls(obj["controls"])
@@ -168,8 +178,35 @@ def load(path):
     return obj
 
 
+def temporary(a):
+    """Use session inputs only. Never open the vault or emit an enrollment token."""
+    require(a.vault is None,"temporary mode does not use a vault")
+    require(a.look or a.override or a.photo,"provide preferences or a temporary reference")
+    require(bool(a.photo)==(a.face is not None)==bool(a.models),
+            "provide photo, face and models together")
+    require(bool(a.after)==(a.after_face is not None) and (not a.after or a.photo),
+            "provide a complete before/after pair")
+    base = read_look(a.look) if a.look else {}
+    patch = read_look(a.override) if a.override else {}
+    values = {**base,**patch}
+    require(values or not a.output,"no preferences to export")
+    report = {}
+    if a.photo:
+        stats = inspect_reference(a)
+        report["reference"] = {k:stats[k] for k in ("rgb","contrast","rgb_delta","contrast_delta")
+                               if k in stats}
+    if values:
+        report["controls"] = values
+        report["options"] = variants_for(base,patch)
+    if a.output:
+        write_look(a.output,values)
+    return report
+
+
 def dispatch(a):
     op = a.action
+    if op == "temporary":
+        return temporary(a)
     if op == "reference":
         return inspect_reference(a)
     if op == "preview":
@@ -185,6 +222,7 @@ def dispatch(a):
     path = directory/FILE
     if op == "init":
         directory.mkdir(mode=0o700,parents=True,exist_ok=False)
+        portrait_privacy.mark(directory)
         project.save(path,dict(format=SCHEMA,model=MODELS["matching"][1],people={}))
         return {"initialized":True}
     require(not (directory/"lock").is_symlink(), "invalid vault lock")

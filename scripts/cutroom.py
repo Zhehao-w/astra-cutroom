@@ -21,7 +21,9 @@ def parser():
     root.add_argument("-p", "--project", type=Path, default=Path.cwd())
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor")
-    commands.add_parser("portrait-doctor").add_argument("--models", type=Path)
+    cmd = commands.add_parser("portrait-doctor")
+    cmd.add_argument("--models", type=Path)
+    cmd.add_argument("--smoke", action="store_true")
     import profiles
     profiles.register(commands.add_parser("profile"))
     cmd = commands.add_parser("photos")
@@ -265,7 +267,7 @@ def main(a):
         return face_analysis.analyze(a.source.resolve(), a.models, a.directory, a.size, a.details)
     if a.command == "portrait-doctor":
         import portrait
-        return portrait.doctor(a.models)
+        return portrait.doctor(a.models,a.smoke)
     if a.command == "doctor":
         return media.doctor()
     folder = a.project.resolve() / ".cutroom"

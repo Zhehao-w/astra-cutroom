@@ -6,6 +6,7 @@ import shutil
 import tempfile
 
 import media
+import portrait_privacy
 import project
 import timeline
 from timeline import require
@@ -69,7 +70,7 @@ def pack(p, folder, destination, exclusions):
         (staging / "media").mkdir()
 
         def copy(src, rel, digest):
-            if not src.is_file() or src.is_symlink():
+            if not src.is_file() or src.is_symlink() or portrait_privacy.private(src.resolve().parent):
                 manifest["missing"].append(rel)
                 return False
             dest = staging / rel

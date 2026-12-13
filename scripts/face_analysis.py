@@ -8,6 +8,7 @@ import tempfile
 
 import grade
 import media
+import portrait_privacy
 from portrait import verified
 
 
@@ -220,6 +221,7 @@ def analyze(src, models, destination, limit=960, details=False, *, observe=None,
         previous = None
         count = visible = 0
         destination.mkdir(mode=0o700,parents=True,exist_ok=False)
+        portrait_privacy.mark(destination)
         report = stack.enter_context((destination/"frames.jsonl").open("x",encoding="utf8"))
         for t,frame in stack.enter_context(closing(frames(src,limit))):
             small = cv2.resize(frame,(32,18),interpolation=cv2.INTER_AREA)

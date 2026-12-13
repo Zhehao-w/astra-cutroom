@@ -9,7 +9,7 @@
 | 检测、表情、关键点 | [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) 提供 478 点、52 项表情系数。[视频模式](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker/python) 可按时间戳处理，省去单独检测器 | 需要独立关联多人和切镜重置。眨眼只能作为回看线索 |
 | 分割 | [Selfie Multiclass](https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter) 与关键点共用运行时，实测 6 类 | face-skin 需与目标轮廓求交，扣除眼、眉、唇等区域。没有人物实例 ID，不能直接整图磨皮 |
 | 匹配 | [OpenCV SFace](https://huggingface.co/opencv/face_recognition_sface) 可用现有 MediaPipe 依赖中的 OpenCV 推理。需按眼、鼻、嘴角五点对齐 | 128 维特征只在授权场景使用。须用同人和异人样例校准，拒绝模糊匹配。[InsightFace](https://github.com/deepinsight/insightface#license) 预训练权重有非商业研究限制，不作默认依赖 |
-| 照片 | [Pillow](https://pillow.readthedocs.io/en/stable/handbook/image-file-formats.html) 配合可选 [pillow-heif](https://pypi.org/project/pillow-heif/) 直接读写，保留原图尺寸。颜色变换前识别 ICC | 验证覆盖 8 位合成图。需另验手机 HEIC、P3、HDR 增益图、透明度、相册时间和隐私元数据。禁止静默压低位深或覆盖原图 |
+| 照片 | [Pillow](https://pillow.readthedocs.io/en/stable/handbook/image-file-formats.html) 配合可选 [pillow-heif](https://pypi.org/project/pillow-heif/) 直接读写，保留原图尺寸。颜色变换前识别 ICC | 已验证 8 位合成图、透明 PNG 和带增益图的 P3 手机 HEIC 主图转 SDR。未验证宽色域与 HDR 交付、相册时间还原。禁止静默压低位深或覆盖原图 |
 
 复用现有 FFmpeg 时间线和 NumPy，不另建照片引擎。现有模板跟踪适合有纹理小区域，无法可靠定位五官。先验证关键点约束的局部变形和保边处理，确认背景、眼镜、发丝和遮挡再提高强度。
 
@@ -18,9 +18,10 @@
 ```sh
 python scripts/cutroom.py portrait-doctor
 python scripts/cutroom.py portrait-doctor --models MODEL_DIRECTORY
+python scripts/cutroom.py portrait-doctor --smoke --models MODEL_DIRECTORY
 ```
 
-无需工程。未指定目录时只做照片内存往返并列出已安装版本。指定目录后按下表的文件名校验 SHA-256，再分别加载。命令不联网、不扫描用户目录、不创建人物档案。检查各项 status，missing 为依赖或文件缺失，failed 为校验或执行失败，review 为结果不符，not_requested 为未要求。建议使用隔离环境，避免多个 OpenCV 发行包争用 cv2。
+无需工程。默认做照片内存往返并列出已安装版本。追加 --smoke 后还在中文临时路径上测试实际文件读写。指定目录后按下表的文件名校验 SHA-256，再分别加载。命令不联网、不扫描用户目录、不创建人物档案。检查各项 status，missing 为依赖或文件缺失，failed 为校验或执行失败，review 为结果不符，not_requested 为未要求。建议使用隔离环境，避免多个 OpenCV 发行包争用 cv2。
 
 | 文件与上游来源 | 字节 | SHA-256 |
 | --- | ---: | --- |
@@ -48,3 +49,21 @@ PyPI 文件清单含 Windows x64、macOS ARM64 构建。此版 OpenCV 的 ARM64 
 7. 4.5.7 Cloud 临时参考与偏好导入、数据隔离、双平台回归、最终文档。测试材料只在许可范围使用。
 
 身材调整、生成式重建、RAW 显影、生成式消除与扩图、换背景、长期跨项目人物素材索引另列按需路线。
+
+## 4.5.7 一次性工作流与设备验收
+
+使用[临时参考与偏好导入](../references/portrait-session.md)处理获准的 Cloud 测试。长期档案和身份绑定只在明确指定的本地设备操作。视频当前生成独立 SDR 审片副本，完整时间线合成仍待接入。
+
+在每台目标机的独立工作目录里，用实际选定的 Python 解释器执行上面的 --smoke 命令和以下回归。无需移动另一台机器的工程、私人参考或档案。
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+| 环境 | 当前证据 | 仍需检查 |
+| --- | --- | --- |
+| Cloud Linux x86_64 | 八项离线诊断、临时参数、实拍参考、合成隔离与回归 | 不能据此确认目标机兼容性 |
+| Windows 11 x64 | 已提供复现命令，未实测 | 中文及长路径、目录权限、占用中文件的重试、FFmpeg 编解码与模型加载 |
+| MacBook Air M2 | 已提供复现命令，未实测 | 实际 macOS 版本与 ARM64 依赖、HEIC 方向和 ICC、内存压力、FFmpeg 与模型加载 |
+
+photo_io 检查中文路径中的纯参数往返、调色导出、成品复用与目录隔离。video_io 用半秒合成视频验证源帧读取、恒帧率预览编码和首音轨合并。首次实机验收逐项记录 Python、架构、依赖、失败及跳过项。随后用获准样本复核侧脸、遮挡、多人交叉、下颌、肤质和背景。报告只留匿名结果。硬件加速与长片性能需单独测量。

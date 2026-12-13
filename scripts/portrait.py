@@ -2,6 +2,9 @@
 from importlib.metadata import version, PackageNotFoundError
 import io
 import platform
+import subprocess
+import tempfile
+from pathlib import Path
 
 import media
 
@@ -70,7 +73,7 @@ def model_check(name, path):
                                      for t in (0, 40)]}
 
 
-def doctor(folder=None):
+def doctor(folder=None, smoke=False):
     versions = {}
     for package in ("numpy", "mediapipe", "opencv-contrib-python", "Pillow", "pillow-heif"):
         try:
@@ -97,4 +100,60 @@ def doctor(folder=None):
         except Exception as error:
             # Native packages raise different exception types on different platforms.
             checks[name] = {"status": "failed", "error": str(error)[:300]}
-    return {"platform": platform.platform(), "versions": versions, "checks": checks}
+    if smoke:
+        for key,fn in (("photo_io",photo_io),("video_io",video_io)):
+            try:
+                data = fn()
+                checks[key] = dict(status="ok" if all(data.values()) else "review",**data)
+            except (FileNotFoundError,ImportError):
+                checks[key] = dict(status="missing")
+            except Exception as exc:
+                checks[key] = dict(status="failed",error=type(exc).__name__)
+    return {"platform": platform.platform(), "machine":platform.machine(),
+            "python":platform.python_version(),"versions":versions,"checks":checks}
+
+
+def photo_io():
+    from PIL import Image
+    import photos
+    import profiles
+    import portrait_privacy
+    from types import SimpleNamespace
+    import json
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)/"本地 审片"
+        root.mkdir()
+        look = root/"偏好.json"
+        profiles.write_look(look,{"light":.1})
+        src = root/"实测 样例.png"
+        Image.new("RGB",(128,96),(70,110,130)).save(src)
+        args = SimpleNamespace(plan=root/"清单.json",directory=root/"输出",models=None)
+        args.plan.write_text(json.dumps(dict(items=[dict(id="one",source=src.name,
+                             grade=dict(temperature=.1))]),ensure_ascii=False),encoding="utf8")
+        first = photos.batch(args)["results"]["one"]
+        second = photos.batch(args)["results"]["one"]
+        return dict(preferences=profiles.read_look(look)=={"light":.1},
+                    exported=first["status"]=="created",reuse=second["status"]=="reused",
+                    isolated=portrait_privacy.private(Path(first["file"]).parent))
+
+
+def video_io():
+    import face_analysis
+    import video_retouch
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp)/"视频 样例.mp4"
+        out = src.with_name("预览.mp4")
+        subprocess.run(["ffmpeg","-v","error","-nostdin","-f","lavfi","-i",
+                        "color=s=160x90:r=10:d=0.5","-f","lavfi","-i","sine=d=0.5",
+                        "-c:v","libx264","-c:a","aac",str(src)],check=True,capture_output=True)
+        silent = src.with_name("silent.mp4")
+        with video_retouch.encoder(silent,[160,90],10) as pipe:
+            clock = video_retouch.Clock(pipe,10)
+            for t,frame in face_analysis.frames(src,320):
+                clock.push(t,frame)
+            clock.until(.5)
+        video_retouch.mux(silent,src,out,media.probe(src),.5)
+        result = media.probe(out)
+        return dict(frames=clock.count==5,duration=abs(result["duration"]-.5)<.04,
+                    tracks={s["codec_type"] for s in result["tracks"]}=={"audio","video"})

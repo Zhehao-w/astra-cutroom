@@ -11,6 +11,7 @@ from PIL import Image, ImageCms, ImageFilter, ImageOps
 
 import grade
 import media
+import portrait_privacy
 import profiles
 import project
 from timeline import fields, fingerprint, require
@@ -183,6 +184,7 @@ def one(item, defaults, base, directory, models):
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
         ready = Path(tmp)/"ready"
         ready.mkdir(mode=0o700)
+        portrait_privacy.mark(ready)
         details = export(path,ready/name,config,models)
         require(media.digest(path)==digest,"source changed during export")
         record = dict(key=key,source_sha256=digest,output_sha256=media.digest(ready/name),**details)

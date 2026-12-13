@@ -11,6 +11,7 @@ from PIL import Image, ImageCms, ImageOps, ImageDraw
 import contour
 import face_analysis
 import media
+import portrait_privacy
 import profiles
 from timeline import require
 
@@ -181,6 +182,7 @@ def preview(a):
     chosen = set(a.face)
     versions = [(v["label"],process(original,faces,chosen,v["controls"])) for v in variants]
     a.directory.mkdir(mode=0o700,parents=True,exist_ok=False)
+    portrait_privacy.mark(a.directory)
     icc = srgb.tobytes()
     for label,frame in versions:
         Image.fromarray(frame).save(a.directory/(label+".png"),icc_profile=icc)

@@ -11,6 +11,7 @@ import uuid
 from contextlib import contextmanager
 
 import media
+import portrait_privacy
 
 
 def read(path):
@@ -58,7 +59,7 @@ def source(p, key):
         raise ValueError("unknown asset ID")
     for name in p["assets"][key]["paths"]:
         path = Path(name)
-        if path.is_file() and media.digest(path) == key:
+        if path.is_file() and not portrait_privacy.private(path.resolve().parent) and media.digest(path) == key:
             return path
     raise ValueError(f"missing or changed source {key}, rescan")
 
@@ -67,6 +68,8 @@ def scan(p, root, folder, checkpoint):
     root = root.resolve(strict=True)
     if not root.is_dir() or folder in (root, *root.parents):
         raise ValueError("choose a media directory outside .cutroom")
+    if portrait_privacy.private(root):
+        raise ValueError("choose a source outside private portrait directories")
     assets, issues = {}, []
     tool = media.version("ffprobe")
     # Never leave an approval active if a replacement scan gets interrupted.
@@ -79,6 +82,9 @@ def scan(p, root, folder, checkpoint):
     def fail(error):
         raise error
     for directory, dirs, files in os.walk(root, onerror=fail):
+        if portrait_privacy.marked(Path(directory)):
+            dirs.clear()
+            continue
         dirs[:] = sorted(x for x in dirs if x not in {".git", ".cutroom", ".venv"})
         for name in sorted(files):
             path = Path(directory) / name

@@ -13,6 +13,7 @@ import numpy as np
 
 import face_analysis
 import media
+import portrait_privacy
 import profiles
 import retouch
 from timeline import require
@@ -218,8 +219,10 @@ def preview(a):
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp, \
             (a.analysis/"frames.jsonl").open(encoding="utf8") as refs:
         root = Path(tmp)
+        portrait_privacy.mark(root)
         output = root/"ready"
         output.mkdir(mode=0o700)
+        portrait_privacy.mark(output)
         video = root/"silent.mp4"
         size = json.loads(refs.readline())["size"]
         refs.seek(0)

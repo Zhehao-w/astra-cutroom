@@ -70,3 +70,9 @@ review 返回提案和对应证据文件。展示后等待真实用户反馈。�
 ## 缓存
 
 `clean --limit-mib 512` 预览本工程分析缓存缩减至 512 MiB 的候选，追加 --apply 执行。按最近使用顺序保留，限制仅作用于工具记录的可再生成文件。仅手动触发。文件清理后可用相同参数或 review 重建。勿把输出成片或原始素材放进缓存。
+
+## 人像与照片
+
+- [一次性工作流](portrait-session.md)涵盖 portrait-doctor --smoke、profile temporary、临时参数和隔离边界。
+- [faces](faces.md) 辅助选片、定位和构图。[本地档案](profiles.md)仅限授权设备。
+- [retouch](retouch.md) 对比静态效果，[photos](photos.md) 导出独立照片，[retouch-video](video-retouch.md) 生成单段视频审片副本。
