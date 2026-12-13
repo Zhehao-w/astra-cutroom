@@ -131,7 +131,7 @@ def coverage_count(ovals):
     return np.count_nonzero(ovals,axis=0) if ovals else None
 
 
-def analyze(src, models, destination, limit=960, details=False):
+def analyze(src, models, destination, limit=960, details=False, *, observe=None):
     if not 320 <= limit <= 2160:
         raise ValueError("analysis size must be 320..2160")
     paths = {k: str(verified(models,k)) for k in ("landmarks","segments","matching")}
@@ -223,10 +223,12 @@ def analyze(src, models, destination, limit=960, details=False):
                     accepted.append((box,feature,points,oval,mask,ratio))
             row["rejected"] = len(faces)-len(accepted)
             tracks = tracker.update(t, [(a[0],a[1]) for a in accepted], cut)
-            for (box,_,points,oval,mask,ratio),(key,state) in zip(accepted,tracks):
+            for (box,feature,points,oval,mask,ratio),(key,state) in zip(accepted,tracks):
                 item = dict(track=key,status=state,box=box,landmarks=len(points),
                             coverage=round(ratio,4),review=bool(state in ("ambiguous","reacquired","position_only")
                             or ratio < .25 or np.any((oval>0)&(occupied>1))))
+                if observe is not None:
+                    observe(item, feature, frame, mask)
                 if details:
                     item["points"] = points.round().astype(int).tolist()
                     item["mask"] = f"{count:06d}-{key}.png"

@@ -22,6 +22,8 @@ def parser():
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor")
     commands.add_parser("portrait-doctor").add_argument("--models", type=Path)
+    import profiles
+    profiles.register(commands.add_parser("profile"))
     cmd = commands.add_parser("faces")
     cmd.add_argument("source", type=Path)
     cmd.add_argument("directory", type=Path)
@@ -218,6 +220,9 @@ def dispatch(a, p, folder, checkpoint):
 
 
 def main(a):
+    if a.command == "profile":
+        import profiles
+        return profiles.dispatch(a)
     if a.command == "faces":
         import face_analysis
         return face_analysis.analyze(a.source.resolve(), a.models, a.directory, a.size, a.details)

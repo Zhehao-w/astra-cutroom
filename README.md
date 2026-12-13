@@ -4,7 +4,7 @@
 
 **当前为 Phase 4 视听增强开发版。** 已支持本地收料、抽样、素材记录、提案证据和分版本确认。Astra 负责看素材和写方案。CLI 本身不会调用云端模型。确认后可按[时间线手册](references/timeline.md)生成预览与 SDR 成片。已接入[审片、局部修订与工程打包](references/workflow.md)。创作审阅需由 Astra 实际观看和听审，脚本负责检测、定位和校验。
 
-[Phase 4.5 人像与照片](docs/PORTRAIT.md) 正在开发。使用 `python scripts/cutroom.py portrait-doctor` 离线检测可选能力。通过 [faces](references/faces.md) 分析单图与视频中的人像区域。
+[Phase 4.5 人像与照片](docs/PORTRAIT.md) 正在开发。使用 `python scripts/cutroom.py portrait-doctor` 离线检测可选能力。通过 [faces](references/faces.md) 分析单图与视频中的人像区域。通过[人物档案手册](references/profiles.md)管理本地偏好和临时参数，实际美颜渲染待接入。
 
 ## 从预览到交付
 
