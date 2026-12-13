@@ -2,11 +2,26 @@
 
 让 Astra 先看素材，与你确认创作方向，再在本地剪出可继续修改的作品。
 
-**当前为 Phase 0 规划版。** 本仓库只有设计与验收文档，尚无可安装的 Skill、脚本或可运行命令。独立开发，不默认 fork 参考项目。
+**当前为 Phase 1 前期工作版。** 已支持本地收料、抽样、素材记录、提案证据和分版本确认。Astra 负责看素材和写方案。CLI 本身不会调用云端模型。试剪与正式剪辑尚未实现。
+
+## 运行前期流程
+
+需要 Python 3.10+、FFmpeg 和 ffprobe。无需第三方 Python 包。让 Codex 读取 [SKILL.md](SKILL.md)，提供工程与候选目录，要求先给方案。也可在仓库根目录手动检查：
+
+```sh
+python scripts/cutroom.py doctor
+python scripts/cutroom.py -p "../我的工程" init "用这批素材做一支短片，先给我看方案"
+python scripts/cutroom.py -p "../我的工程" scan "../我的素材"
+python scripts/cutroom.py -p "../我的工程" status --verify
+```
+
+按系统替换 Python 命令和路径。新建时只运行一次 init。扫描会按目录更新整个候选集合。工程记录写在指定工程的 .cutroom 内。详细步骤见 [命令手册](references/commands.md) 和 [看素材与提案](references/editorial.md)。
+
+运行回归测试用 `python -m unittest discover -s tests -v`，测试只在临时目录创建合成样本。
 
 设计从 Astra 直接理解、编排与审片开始。优先复用本机工具和少量确定性脚本，外部项目只提供参考。新增依赖需要证明能力收益、维护状态与当前 AI 工作流的适配性。
 
-## 目标体验
+## 完整版目标体验
 
 > 把这个目录的素材剪成精华。开头可以整点活，保留现场声音。先给我看想法和关键画面。
 

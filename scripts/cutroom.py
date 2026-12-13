@@ -1,0 +1,138 @@
+"""Astra Cutroom — local intake and proposal CLI."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+import media
+import project
+
+
+def parser():
+    root = argparse.ArgumentParser(description=__doc__)
+    root.add_argument("-p", "--project", type=Path, default=Path.cwd())
+    commands = root.add_subparsers(dest="command", required=True)
+    commands.add_parser("doctor")
+    commands.add_parser("review")
+    cmd = commands.add_parser("transcript")
+    cmd.add_argument("asset")
+    cmd.add_argument("segments", type=Path)
+    commands.add_parser("init").add_argument("brief")
+    commands.add_parser("scan").add_argument("directory", type=Path)
+    commands.add_parser("status").add_argument("--verify", action="store_true")
+    for name in ("sheet", "audio", "note", "transcribe"):
+        cmd = commands.add_parser(name)
+        cmd.add_argument("asset", help="SHA-256 ID or unique prefix")
+        cmd.add_argument("--start", type=float, default=0)
+        cmd.add_argument("--end", type=float)
+        if name == "transcribe":
+            cmd.add_argument("--model", type=Path, required=True)
+            cmd.add_argument("--language", default="auto")
+        if name == "sheet":
+            cmd.add_argument("--count", type=int, default=6)
+        if name == "note":
+            cmd.add_argument("text")
+            cmd.add_argument("--kind", choices=["observation", "transcript", "idea"],
+                             default="observation")
+    commands.add_parser("search").add_argument("query", nargs="?", default="")
+    commands.add_parser("propose").add_argument("draft", type=Path)
+    cmd = commands.add_parser("decide")
+    cmd.add_argument("revision", type=int)
+    cmd.add_argument("action", choices=["approve", "trial", "revise"])
+    cmd.add_argument("feedback")
+    cmd.add_argument("--scope")
+    cmd = commands.add_parser("clean")
+    cmd.add_argument("--limit-mib", type=int, required=True)
+    cmd.add_argument("--apply", action="store_true")
+    return root
+
+
+def status(p, verify):
+    report = {k: p[k] for k in ("brief", "stage", "issues", "active", "events")}
+    if p["stage"] == "scanning":
+        report["resume_scan"] = p["scan_target"]
+    elif p["active"]:
+        report["proposal"] = p["plans"][p["active"]-1]
+    report["assets"] = {}
+    for key, item in p["assets"].items():
+        report["assets"][key] = {k: item[k] for k in ("kind", "duration", "paths")}
+        if verify:
+            try:
+                project.source(p, key)
+            except (OSError, ValueError) as e:
+                report["assets"][key]["error"] = str(e)
+                report["needs_rescan"] = True
+    report["retry"] = [t["spec"] for t in p["tasks"].values()
+                       if t["status"] in ("failed", "running") and t["spec"]["source"] in p["assets"]]
+    return report
+
+
+def dispatch(a, p, folder, checkpoint):
+    cmd = a.command
+    if cmd == "status":
+        return status(p, a.verify)
+    if cmd == "scan":
+        return project.scan(p, a.directory, folder, checkpoint)
+    if cmd == "review":
+        return project.review(p, folder, checkpoint)
+    if cmd == "clean":
+        return project.clean(p, folder, a.limit_mib, a.apply)
+    if cmd == "search":
+        return [n for n in p["notes"] if n["asset"] in p["assets"]
+                and a.query.casefold() in n["text"].casefold()]
+    if cmd == "propose":
+        return project.propose(p, project.read(a.draft))
+    if cmd == "decide":
+        return project.decide(p, a.revision, a.action, a.feedback, a.scope)
+    keys = [k for k in p["assets"] if k.startswith(a.asset)]
+    if len(keys) != 1 or not a.asset:
+        raise ValueError("use a unique asset ID")
+    key = keys[0]
+    if cmd == "transcribe":
+        return project.transcribe(p, folder, key, a.model, a.language, a.start, a.end, checkpoint)
+    if cmd == "transcript":
+        return project.transcript(p, key, project.read(a.segments))
+    if cmd == "note":
+        return project.note(p, key, a.start, a.end, a.text, a.kind)
+    opts = dict(start=a.start, end=a.end, mode=cmd, count=getattr(a, "count", None))
+    return project.inspect(p, folder, key, opts, checkpoint)
+
+
+def main(a):
+    if a.command == "doctor":
+        return media.doctor()
+    folder = a.project.resolve() / ".cutroom"
+    if folder.is_symlink():
+        raise ValueError("project directory cannot be a link")
+    path = folder / "state.json"
+    if a.command == "init":
+        folder.mkdir(parents=True, exist_ok=True)
+    elif not path.is_file():
+        raise ValueError("project not found, use init first")
+    with project.lock(folder):
+        if a.command == "init":
+            if path.exists():
+                raise ValueError("project already exists")
+            p = project.new(a.brief)
+            project.save(path, p)
+            return status(p, False)
+        p = project.read(path)
+        if p["schema"] != 1:
+            raise ValueError("unsupported project schema")
+        def checkpoint():
+            project.save(path, p)
+        result = dispatch(a, p, folder, checkpoint)
+        if a.command not in ("status", "search"):
+            checkpoint()
+        return result
+
+
+if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    try:
+        print(json.dumps(main(parser().parse_args()), ensure_ascii=False, allow_nan=False))
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        print(json.dumps({"error": str(error)}, ensure_ascii=False), file=sys.stderr)
+        sys.exit(1)
