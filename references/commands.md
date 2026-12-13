@@ -84,3 +84,13 @@ review 返回提案和对应证据文件。展示后等待真实用户反馈。�
 ## 参考手法
 
 [参考拆解](techniques.md)使用 reference analyze 生成独立证据，reference save、search、show 管理版本化手法。带 techniques 的方案使用 propose DRAFT --library LIB。未引用手法的工程流程不变。
+
+## 创作积累与工具
+
+```text
+python scripts/cutroom.py tools --check
+python scripts/cutroom.py craft --library "../库" search --kind preset
+python scripts/cutroom.py craft --library "../库" resolve --scene 对白
+```
+
+参阅[预设、偏好与经验](craft.md)和[扩展工具](tools.md)。capture、apply 和带 --review 的 save 需在 craft 前用 -p 指定工程。

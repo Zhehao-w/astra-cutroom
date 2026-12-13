@@ -1,6 +1,8 @@
 """Validated, optional clip operations. Expressions contain numeric literals only."""
 import re
 
+import toolbox
+
 from timeline import fields, number, require
 
 
@@ -58,8 +60,8 @@ def compile_clip(c, n):
     if "mix" in c:
         require(n["audio"], "mix requires audio stream")
         raw = c["mix"]
-        fields(raw, "denoise highpass presence compress pan echo center duck dialogue")
-        fx = options({k:v for k,v in raw.items() if k not in ("duck","center")},
+        fields(raw, "denoise highpass presence compress pan echo center duck dialogue "+" ".join(toolbox.AUDIO))
+        fx = options({k:v for k,v in raw.items() if k not in ("duck","center") and k not in toolbox.AUDIO},
                      dict(dialogue=(0,3), denoise=(.01,40), highpass=(20,500), presence=(-12,12),
                           compress=(1,20), pan=(-1,1), echo=(.01,.8)))
         if "center" in raw:
@@ -69,6 +71,7 @@ def compile_clip(c, n):
         if "duck" in raw:
             require(isinstance(raw["duck"], str), "expected trigger ID")
             fx["duck"] = raw["duck"]
+        fx.update(toolbox.compile_audio(raw))
         n["mix"] = fx
 
 
@@ -125,6 +128,7 @@ def audio(fx):
         steps.append(f"pan=stereo|c0={channel}|c1={channel}")
     if "highpass" in fx:
         steps.append(f"highpass=f={fx['highpass']}")
+    steps.extend(toolbox.filters(fx))
     if "denoise" in fx:
         # 48 kHz impulse measurements. Flush latency before trimming the clip.
         steps.extend(["apad=pad_len=1200", f"afftdn=nr={fx['denoise']}:tn=1",

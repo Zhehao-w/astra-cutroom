@@ -21,6 +21,9 @@ def parser():
     root.add_argument("-p", "--project", type=Path, default=Path.cwd())
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor")
+    commands.add_parser("tools").add_argument("--check",action="store_true")
+    import craft
+    craft.register(commands.add_parser("craft"))
     import resources
     resources.register(commands.add_parser("resource"))
     import reference
@@ -143,6 +146,7 @@ def parser():
     cmd = commands.add_parser("clean")
     cmd.add_argument("--limit-mib", type=int, required=True)
     cmd.add_argument("--apply", action="store_true")
+    commands.choices["tools"].set_defaults(registered=sorted(commands.choices))
     return root
 
 
@@ -171,6 +175,9 @@ def status(p, verify):
 
 
 def dispatch(a, p, folder, checkpoint):
+    if a.command=="craft":
+        import craft
+        return craft.dispatch(a,p)
     if a.command == "resource":
         import resources
         return resources.dispatch(a,p)
@@ -255,6 +262,12 @@ def dispatch(a, p, folder, checkpoint):
 
 
 def main(a):
+    if a.command=="tools":
+        import toolbox
+        return dict(commands=a.registered,extensions=toolbox.catalog(a.check))
+    if a.command=="craft" and a.operation not in ("capture","apply") and not getattr(a,"review",None):
+        import craft
+        return craft.dispatch(a)
     if a.command=="reference":
         import reference
         return reference.dispatch(a)
@@ -312,7 +325,7 @@ def main(a):
         def checkpoint():
             project.save(path, bundle.portable_state(p))
         result = dispatch(a, p, folder, checkpoint)
-        if a.command not in ("sync", "track", "status", "locate", "pack", "search", "timeline", "color", "color-check", "lut-create", "lut-import"):
+        if a.command not in ("craft","sync", "track", "status", "locate", "pack", "search", "timeline", "color", "color-check", "lut-create", "lut-import"):
             checkpoint()
         return result
 

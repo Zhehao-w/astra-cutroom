@@ -2,13 +2,15 @@
 
 让 Astra 先看素材，与你确认创作方向，再在本地剪出可继续修改的作品。
 
-**当前为 Phase 4 视听增强开发版。** 已支持本地收料、抽样、素材记录、提案证据和分版本确认。Astra 负责看素材和写方案。CLI 本身不会调用云端模型。确认后可按[时间线手册](references/timeline.md)生成预览与 SDR 成片。已接入[审片、局部修订与工程打包](references/workflow.md)。创作审阅需由 Astra 实际观看和听审，脚本负责检测、定位和校验。
+**当前为 Phase 5 创作积累开发版。** 已支持本地收料、抽样、素材记录、提案证据和分版本确认。Astra 负责看素材和写方案。CLI 本身不会调用云端模型。确认后可按[时间线手册](references/timeline.md)生成预览与 SDR 成片。已接入[审片、局部修订与工程打包](references/workflow.md)。创作审阅需由 Astra 实际观看和听审，脚本负责检测、定位和校验。
 
 [Phase 4.5 人像与照片](docs/PORTRAIT.md) 已提供开发版。Cloud 临时参考和参数导入见[一次性人像工作流](references/portrait-session.md)。使用 `python scripts/cutroom.py portrait-doctor` 离线检测可选能力。通过 [faces](references/faces.md) 分析单图与视频中的人像区域。通过[人物档案手册](references/profiles.md)管理本地偏好和临时参数，用 [retouch](references/retouch.md) 查看单张照片的原图和多档精修效果。 可按轨迹查看[单段视频精修预览](references/video-retouch.md)和回退记录。 [photos](references/photos.md) 支持独立照片原尺寸导出、统一调色、逐张覆盖和失败重试。
 
 [Phase 5.1 资源库](references/resources.md) 支持跨工程复用音乐、音效、字体、图片和视频。优先查本地，按需获取经过核对的 HTTPS 直链，打包时按记录决定能否复制原文件。
 
 [Phase 5.2 参考拆解](references/techniques.md) 提供画面突变与声音起点线索。Astra 结合语境提炼手法，用当前素材的观察解释如何改编。
+
+[局部预设和经验](references/craft.md)可跨工程复用字幕样式、调色或混音参数，并按场景管理已确认的偏好。用 `python scripts/cutroom.py tools --check` 查看命令和[扩展工具](references/tools.md)的滤镜支持。
 
 ## 从预览到交付
 
