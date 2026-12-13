@@ -160,6 +160,14 @@ def compare(p, old, new, allowed):
     if order_changed:
         ranges.append([0, after["frames"]/fps])
         attention.append("layer order or membership changed")
+    if "loudness" in after:
+        ranges.append([0, after["frames"]/fps])
+        attention.append("master loudness may change throughout the mix")
+    for clip in current.values():
+        trigger = clip.get("mix", {}).get("duck")
+        if trigger and (trigger in allowed or any(m["id"] == trigger for m in moved)):
+            ranges.append([clip["first"]/fps, clip["stop"]/fps])
+            attention.append(f"{clip['id']}: review ducking driven by {trigger}")
     attention.extend(after["warnings"])
     merged = []
     for lo, hi in sorted(ranges):

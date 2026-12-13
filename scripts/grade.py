@@ -6,6 +6,7 @@ import json
 import re
 
 import media
+import effects
 from timeline import fields, number, require
 
 
@@ -64,12 +65,14 @@ def normalize(raw, when=None):
                 lightness=value(band.get("lightness", 0), -1, 1)))
     if "mask" in raw:
         m = raw["mask"]
-        fields(m, "shape x y width height feather invert")
+        fields(m, "shape x y width height feather invert motion")
         require(m["shape"] in ("ellipse", "box", "linear"), "unknown mask")
         require(type(m.get("invert", False)) is bool, "invert must be boolean")
         layer["mask"] = dict(shape=m["shape"], x=value(m.get("x", .5)), y=value(m.get("y", .5)),
                              width=value(m["width"], .001, 2), height=value(m.get("height", 1), .001, 2),
                              feather=value(m.get("feather", .2), .001, 1), invert=m.get("invert", False))
+        if "motion" in m:
+            layer["mask"]["motion"] = effects.motion(m["motion"])
     if "keys" in raw:
         require(when is not None, "keys need timeline context")
         keys = [(float(when(at)), value(mix)) for at, mix in raw["keys"]]
@@ -184,7 +187,7 @@ def import_cube(folder, path):
     return store_cube(folder, (f"LUT_3D_SIZE {size}\n"+"\n".join(rows)+"\n").encode())
 
 
-def weight(layer, offset):
+def weight(layer, offset, local=0):
     terms = [str(layer.get("mix", 1))]
     if "keys" in layer:
         keys = layer["keys"]
@@ -194,8 +197,11 @@ def weight(layer, offset):
         terms.append(f"({expr})")
     if "mask" in layer:
         m = layer["mask"]
-        x = f"((X/W-{m['x']})*2/{m['width']})"
-        y = f"((Y/H-{m['y']})*2/{m['height']})"
+        cx, cy = m["x"], m["y"]
+        if "motion" in m:
+            cx, cy = (effects.position(m["motion"], axis, f"T+{local}") for axis in (1,2))
+        x = f"((X/W-{cx})*2/{m['width']})"
+        y = f"((Y/H-{cy})*2/{m['height']})"
         if m["shape"] == "linear":
             expr = f"clip((1+{x})/2,0,1)"
         else:
@@ -239,7 +245,7 @@ def graph(layers, folder, work, prefix, offset=0, rgb_only=False):
         if layer.get("grain"):
             current += f",noise=alls={max(1,round(layer['grain']*24))}:allf=t+u:all_seed=17"
         steps.append(f"{current},format=gbrp16le[{tag}done]")
-        current = f"[{tag}raw][{tag}done]blend=all_expr='A+(B-A)*({weight(layer,offset)})'"
+        current = f"[{tag}raw][{tag}done]blend=all_expr='A+(B-A)*({weight(layer,offset,offset if rgb_only else 0)})'"
     if rgb_only:
         steps.append(current + ",format=gbrp16le")
     else:

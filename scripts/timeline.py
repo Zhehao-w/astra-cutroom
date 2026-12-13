@@ -48,8 +48,9 @@ def authorize(p, draft, preview):
 
 
 def compile_plan(p, draft):
+    import effects
     from grade import normalize
-    fields(draft, "revision width height fps beats clips grade asset_grades scene_grades")
+    fields(draft, "revision width height fps beats clips grade asset_grades scene_grades loudness")
     revision = integer(draft["revision"], 1, len(p["plans"]))
     require(revision == p["active"], "inactive proposal")
     w, h = (integer(draft[k], 16, 8192) for k in ("width", "height"))
@@ -62,7 +63,7 @@ def compile_plan(p, draft):
     nodes, starts, active = {}, {}, set()
     for c in clips:
         fields(c, "id start duration asset in speed freeze box zoom gain fade_in fade_out "
-                  "brightness contrast saturation text size y color stream grade scene")
+                  "brightness contrast saturation text size y color stream grade scene motion picture mix")
         k = project.required(c["id"])
         require(k == c["id"] and k not in nodes, f"invalid or duplicate ID {k}")
         length = number(c["duration"], 1 / fps)
@@ -113,6 +114,7 @@ def compile_plan(p, draft):
                         zoom=float(zoom), brightness=float(number(c.get("brightness", 0), -1, 1)),
                         contrast=float(number(c.get("contrast", 1), 0, 3)),
                         saturation=float(number(c.get("saturation", 1), 0, 3)))
+            effects.compile_clip(c, node)
         nodes[k] = node
         starts[k] = c["start"]
 
@@ -186,11 +188,24 @@ def compile_plan(p, draft):
             "add an image, video or title to the audio")
     warnings = []
     for k, n in nodes.items():
+        trigger = n.get("mix", {}).get("duck")
+        if trigger is not None:
+            require(trigger != k and trigger in nodes and nodes[trigger].get("audio"),
+                    "duck requires a different audio clip")
+            require("duck" not in nodes[trigger].get("mix", {}), "use a dry duck trigger")
+            t = nodes[trigger]
+            require(max(t["sample"], n["sample"]) < min(t["sample"]+t["samples"], n["sample"]+n["samples"]),
+                    "duck clips do not overlap")
+    master = {}
+    if "loudness" in draft:
+        require(any(n.get("audio") for n in nodes.values()), "loudness requires audio")
+        master["loudness"] = float(number(draft["loudness"], -36, -10))
+    for k, n in nodes.items():
         if n["kind"] == "text" and not any(
             v.get("visual") and v["first"] <= n["first"] < v["stop"] for v in nodes.values()
         ):
             warnings.append(f"{k}: title starts outside picture, verify intentional black background")
-    return {"warnings": warnings, "revision": revision, "width": w, "height": h, "fps": str(fps),
+    return {**master, "warnings": warnings, "revision": revision, "width": w, "height": h, "fps": str(fps),
             "frames": max(n["stop"] for n in nodes.values()), "digest": fingerprint(draft),
             "clips": [{k: float(v) if isinstance(v, Fraction) else v for k, v in n.items()}
                       for n in nodes.values()]}

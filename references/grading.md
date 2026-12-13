@@ -75,7 +75,7 @@ keys 是 2–64 个严格递增的 [时间, 强度] 对。时间可以是成片�
 | hsl | hue 为 0–360°，width 为 1–180° 半宽，shift 为 ±180°，saturation 为 0–3 倍，lightness 为 ±1。多个色带可叠加 |
 | skin | 0–1。按暖色色相和饱和度减弱本层点变换，也可能保护木材等类似颜色。不会识别人脸，也不会撤销已应用的外部 LUT |
 | fade、glow、grain | 0–1。抬黑压白、模糊滤色辉光、确定性种子的纹理噪声。取样时重点看高光与噪点 |
-| mask | ellipse、box 或水平方向 linear。x、y 为归一化中心，width 必填、height 默认 1，范围 0.001–2。feather 为 0.001–1，linear 使用整个宽度渐变。invert 反选。以单个画面为坐标系 |
+| mask | ellipse、box 或水平方向 linear。x、y 为归一化中心，width 必填、height 默认 1，范围 0.001–2。feather 为 0.001–1，linear 使用整个宽度渐变。invert 反选。以单个画面为坐标系。可用 [motion](effects.md) 跟踪中心 |
 | mix | 0–1，默认 1。设为 0 可旁路本层效果 |
 
 ## LUT

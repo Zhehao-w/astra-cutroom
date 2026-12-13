@@ -8,6 +8,7 @@ import tempfile
 import uuid
 
 import grade
+import effects
 import media
 import project
 import timeline
@@ -29,6 +30,8 @@ def visual(n, track, w, h, fps, work, prefix):
     layers = n["layers"]
     if track["hdr"]:
         steps.extend(grade.hdr_filters())
+    fx = n.get("picture", {})
+    steps.extend(effects.repair(fx))
     if layers:
         steps += [f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2:"
                   "out_range=pc", "format=gbrap16le", "setsar=1"]
@@ -56,6 +59,7 @@ def visual(n, track, w, h, fps, work, prefix):
     steps.append("format=yuva444p")
     if (n["brightness"], n["contrast"], n["saturation"]) != (0, 1, 1):
         steps += [f"eq=brightness={n['brightness']}:contrast={n['contrast']}:saturation={n['saturation']}"]
+    steps.extend(effects.composite(fx, prefix, width, height, fps, count))
     for side in ("in", "out"):
         length = n["fade_"+side]
         if length:
@@ -63,6 +67,10 @@ def visual(n, track, w, h, fps, work, prefix):
             start = 0 if side == "in" else max(0, count-frames)
             steps += [f"fade=t={side}:s={start}:n={frames}:alpha=1"]
     steps += [f"setpts=PTS+{n['first']}"]
+    if "motion" in n:
+        clock = f"(t-{n['first']/float(Fraction(fps))})"
+        px, py = (effects.position(n["motion"], axis, clock) for axis in (1,2))
+        return ",".join(steps), f"'W*{px}-w/2'", f"'H*{py}-h/2'"
     return ",".join(steps), int(x*w), int(y*h)
 
 
@@ -70,7 +78,7 @@ def sound(n):
     steps = ["asetpts=PTS-STARTPTS", "aresample=48000",
              "aformat=sample_fmts=fltp:channel_layouts=stereo",
              f"atrim=end_sample={round(n['length']*n['speed']*48000)}",
-             atempo(n["speed"]), f"volume={n['gain']}", f"apad=whole_len={n['samples']}",
+             atempo(n["speed"]), *effects.audio(n.get("mix", {})), f"volume={n['gain']}", f"apad=whole_len={n['samples']}",
              f"atrim=end_sample={n['samples']}"]
     for side in ("in", "out"):
         d = n["fade_"+side]
@@ -143,8 +151,12 @@ def build(plan, assets, paths, work, preview):
         scale = "scale=960:-2," if w >= h else "scale=-2:960,"
     graph.append(f"[{base}]{scale}format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709[outv]")
     if audio:
-        graph.append("".join(audio) + f"amix=inputs={len(audio)}:duration=longest:normalize=0,"
-                     f"apad=whole_len={samples},atrim=end_sample={samples},"
+        inputs = effects.duck(graph, plan["clips"], samples)
+        master = ""
+        if "loudness" in plan:
+            master = f"loudnorm=I={plan['loudness']}:TP=-1.5:LRA=11,aresample=48000,"
+        graph.append(inputs + f"amix=inputs={len(audio)}:duration=longest:normalize=0,"
+                     f"{master}apad=whole_len={samples},atrim=end_sample={samples},"
                      "alimiter=limit=0.95:level=false:latency=true[outa]")
     (work / "graph.txt").write_text(";\n".join(graph), encoding="utf-8")
     args += ["-filter_complex_threads", "2", "-filter_complex_script", "graph.txt", "-map", "[outv]"]

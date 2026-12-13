@@ -1,6 +1,7 @@
 """Read-only media inspection and generation of disposable analysis artifacts."""
 from fractions import Fraction
 import hashlib
+import importlib.util
 import json
 import math
 import platform
@@ -27,6 +28,7 @@ def doctor():
     info = {"platform": platform.platform(), "arch": platform.machine(),
             "python": sys.version.split()[0], "interpreter": sys.executable,
             "missing": [], "warnings": []}
+    info["numpy_available"] = importlib.util.find_spec("numpy") is not None
     for tool in ("ffmpeg", "ffprobe"):
         if not shutil.which(tool):
             info["missing"].append(tool)
@@ -38,7 +40,7 @@ def doctor():
             info["missing"].append(tool)
     if "ffmpeg" in info:
         for flag, names in {
-            "filters": "scale pad tile zscale tonemap lut3d blend gblur noise histogram waveform vectorscope blackdetect silencedetect volumedetect subtitles drawtext",
+            "filters": "scale pad tile zscale tonemap lut3d blend gblur noise histogram waveform vectorscope blackdetect silencedetect volumedetect chromakey backgroundkey dialoguenhance geq deshake rotate hqdn3d unsharp sidechaincompress afftdn pan acompressor equalizer aecho loudnorm subtitles drawtext",
             "decoders": "h264 hevc aac prores av1 vp9 opus",
             "encoders": "png pcm_s16le libx264 libx265 aac h264_nvenc h264_videotoolbox",
         }.items():

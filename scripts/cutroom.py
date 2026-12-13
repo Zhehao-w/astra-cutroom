@@ -13,6 +13,7 @@ import media
 import project
 import render
 import timeline
+import signals
 
 
 def parser():
@@ -20,6 +21,16 @@ def parser():
     root.add_argument("-p", "--project", type=Path, default=Path.cwd())
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor")
+    cmd = commands.add_parser("track")
+    cmd.add_argument("asset")
+    cmd.add_argument("--box", type=float, nargs=4, required=True)
+    cmd.add_argument("--start", type=float, default=0)
+    cmd.add_argument("--duration", type=float, required=True)
+    cmd.add_argument("--rate", type=float, default=6)
+    cmd = commands.add_parser("sync")
+    cmd.add_argument("asset")
+    cmd.add_argument("target")
+    cmd.add_argument("--duration", type=float, default=30)
     cmd = commands.add_parser("locate")
     cmd.add_argument("render_id")
     cmd.add_argument("--at", type=float)
@@ -180,6 +191,12 @@ def dispatch(a, p, folder, checkpoint):
     if len(keys) != 1 or not a.asset:
         raise ValueError("use a unique asset ID")
     key = keys[0]
+    if cmd == "track":
+        return signals.track(p, key, a)
+    if cmd == "sync":
+        targets = [k for k in p["assets"] if k.startswith(a.target)]
+        timeline.require(a.target and len(targets) == 1 and targets[0] != key, "select a distinct target")
+        return signals.sync(p, key, targets[0], a.duration)
     if cmd == "color":
         grade.value(a.time, 0, 86400)
         return color_review.analyze(p, folder, key, a)
@@ -218,7 +235,7 @@ def main(a):
         def checkpoint():
             project.save(path, bundle.portable_state(p))
         result = dispatch(a, p, folder, checkpoint)
-        if a.command not in ("status", "locate", "pack", "search", "timeline", "color", "color-check", "lut-create", "lut-import"):
+        if a.command not in ("sync", "track", "status", "locate", "pack", "search", "timeline", "color", "color-check", "lut-create", "lut-import"):
             checkpoint()
         return result
 
