@@ -131,7 +131,7 @@ def coverage_count(ovals):
     return np.count_nonzero(ovals,axis=0) if ovals else None
 
 
-def analyze(src, models, destination, limit=960, details=False, *, observe=None, forehead=False):
+def analyze(src, models, destination, limit=960, details=False, *, observe=None, forehead=False, on_frame=None):
     if not 320 <= limit <= 2160:
         raise ValueError("analysis size must be 320..2160")
     paths = {k: str(verified(models,k)) for k in ("landmarks","segments","matching")}
@@ -141,6 +141,9 @@ def analyze(src, models, destination, limit=960, details=False, *, observe=None,
         import mediapipe as mp
     except ImportError as exc:
         raise ValueError("run portrait-doctor to check optional dependencies") from exc
+    from portrait_cues import Picks, cues
+    picks = Picks()
+    digest = media.digest(src)
     v = mp.tasks.vision
     connections = v.FaceLandmarksConnections
 
@@ -234,10 +237,14 @@ def analyze(src, models, destination, limit=960, details=False, *, observe=None,
                     accepted.append((box,feature,points,oval,mask,ratio))
             row["rejected"] = len(faces)-len(accepted)
             tracks = tracker.update(t, [(a[0],a[1]) for a in accepted], cut)
+            live = []
             for (box,feature,points,oval,mask,ratio),(key,state) in zip(accepted,tracks):
                 item = dict(track=key,status=state,box=box,landmarks=len(points),
                             coverage=round(ratio,4),review=bool(state in ("ambiguous","reacquired","position_only")
                             or ratio < .25 or np.any((oval>0)&(occupied>1))))
+                item["cues"] = cues(frame,box,points)
+                if on_frame is not None:
+                    live.append(dict(item,points=points,skin=mask))
                 if observe is not None:
                     observe(item, feature, frame, mask)
                 if details:
@@ -245,10 +252,15 @@ def analyze(src, models, destination, limit=960, details=False, *, observe=None,
                     item["mask"] = f"{count:06d}-{key}.png"
                     (destination/item["mask"]).write_bytes(cv2.imencode(".png",mask)[1].tobytes())
                 row["faces"].append(item)
+            picks.add(row)
+            if on_frame is not None:
+                on_frame(row,frame,live)
             report.write(json.dumps(row)+"\n")
             count += 1
             visible += bool(accepted)
-        summary = dict(frames=count,visible=visible,tracks=tracker.next_id-1,
+        if digest != media.digest(src):
+            raise ValueError("source changed during analysis")
+        summary = dict(sha256=digest,limit=limit,picks=picks.tracks,frames=count,visible=visible,tracks=tracker.next_id-1,
                        report=str(destination/"frames.jsonl"))
         report.flush()
         (destination/"summary.json").write_text(json.dumps(summary),encoding="utf8")

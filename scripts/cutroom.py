@@ -32,6 +32,13 @@ def parser():
     cmd.add_argument("--look", type=Path, required=True)
     cmd.add_argument("--compare", action="store_true")
     cmd.add_argument("--size", type=int, default=1600)
+    cmd = commands.add_parser("retouch-video")
+    cmd.add_argument("source", type=Path)
+    cmd.add_argument("directory", type=Path)
+    cmd.add_argument("--analysis", type=Path, required=True)
+    cmd.add_argument("--models", type=Path, required=True)
+    cmd.add_argument("--face", type=int, action="append", required=True)
+    cmd.add_argument("--look", type=Path, required=True)
     cmd = commands.add_parser("faces")
     cmd.add_argument("source", type=Path)
     cmd.add_argument("directory", type=Path)
@@ -228,6 +235,12 @@ def dispatch(a, p, folder, checkpoint):
 
 
 def main(a):
+    if a.command == "retouch-video":
+        try:
+            import video_retouch
+            return video_retouch.preview(a)
+        except ImportError as exc:
+            raise ValueError("check portrait-doctor for optional dependencies") from exc
     if a.command == "retouch":
         try:
             import retouch

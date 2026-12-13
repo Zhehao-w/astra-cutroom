@@ -41,7 +41,7 @@ def render_patch(rgb, pts, mask, values):
     require(yaxis @ (pts[152]-pts[10]) > width*.6, "check face pose")
     base = rgb.astype(np.float32)
     result = base.copy()
-    skin = feather(mask,.061*width)
+    skin = feather(mask,.061*width)*(mask.astype(np.float32)/255)
 
     def polygon(indices):
         layer = np.zeros((h,w),np.uint8)
