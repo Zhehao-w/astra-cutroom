@@ -23,6 +23,8 @@ def parser():
     commands.add_parser("doctor")
     import resources
     resources.register(commands.add_parser("resource"))
+    import reference
+    reference.register(commands.add_parser("reference"))
     cmd = commands.add_parser("portrait-doctor")
     cmd.add_argument("--models", type=Path)
     cmd.add_argument("--smoke", action="store_true")
@@ -124,7 +126,9 @@ def parser():
             cmd.add_argument("--kind", choices=["observation", "transcript", "idea"],
                              default="observation")
     commands.add_parser("search").add_argument("query", nargs="?", default="")
-    commands.add_parser("propose").add_argument("draft", type=Path)
+    cmd = commands.add_parser("propose")
+    cmd.add_argument("draft",type=Path)
+    cmd.add_argument("--library",type=Path)
     cmd = commands.add_parser("decide")
     cmd.add_argument("revision", type=int)
     cmd.add_argument("action", choices=["approve", "trial", "revise"])
@@ -210,7 +214,10 @@ def dispatch(a, p, folder, checkpoint):
         return [n for n in p["notes"] if n["asset"] in p["assets"]
                 and a.query.casefold() in n["text"].casefold()]
     if cmd == "propose":
-        return project.propose(p, project.read(a.draft))
+        import reference
+        draft = project.read(a.draft)
+        reference.resolve(p,draft,a.library)
+        return project.propose(p,draft)
     if cmd == "decide":
         result = project.decide(p, a.revision, a.action, a.feedback, a.scope)
         if a.trial_plan:
@@ -248,6 +255,9 @@ def dispatch(a, p, folder, checkpoint):
 
 
 def main(a):
+    if a.command=="reference":
+        import reference
+        return reference.dispatch(a)
     if a.command == "resource" and a.operation not in ("use","credits","detach"):
         import resources
         return resources.dispatch(a)

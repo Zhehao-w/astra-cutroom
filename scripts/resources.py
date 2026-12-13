@@ -111,6 +111,20 @@ def checked(root,key,entry):
     return file.resolve()
 
 
+def library_root(directory,create=False):
+    root = directory.resolve()
+    require(not directory.is_symlink() and not portrait_privacy.private(root),"choose a separate library")
+    index = root/INDEX
+    if not root.exists() and create:
+        root.mkdir(mode=0o700,parents=True)
+        (root/MARKER).touch()
+        (root/".gitignore").write_text("*\n",encoding="utf8")
+        project.save(index,{})
+    require((root/MARKER).is_file() and index.is_file() and not index.is_symlink()
+            and not (root/"lock").is_symlink(),"choose an existing library or a new directory")
+    return root
+
+
 def dispatch(a,p=None):
     if a.operation=="credits":
         entries = {k:item["resource"] for k,item in p["assets"].items() if "resource" in item}
@@ -128,16 +142,8 @@ def dispatch(a,p=None):
         p.get("bundled",{}).pop(key,None)
         p.update(active=None,stage="analysis" if p["assets"] else "intake")
         return dict(detached=key,stage=p["stage"])
-    root = a.library.resolve()
-    require(not a.library.is_symlink() and not portrait_privacy.private(root),"choose a separate library")
+    root = library_root(a.library,a.operation in ("fetch","add"))
     index = root/INDEX
-    if not root.exists() and a.operation in ("fetch","add"):
-        root.mkdir(mode=0o700,parents=True)
-        (root/MARKER).touch()
-        (root/".gitignore").write_text("*\n",encoding="utf8")
-        project.save(index,{})
-    require((root/MARKER).is_file() and index.is_file() and not index.is_symlink()
-            and not (root/"lock").is_symlink(),"choose an existing library or a new directory")
     with project.lock(root):
         entries = project.read(index)
         if a.operation=="search":

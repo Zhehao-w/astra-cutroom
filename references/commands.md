@@ -80,3 +80,7 @@ review 返回提案和对应证据文件。展示后等待真实用户反馈。�
 ## 共享资源
 
 见[资源手册](resources.md)。resource add、fetch、search、locate 操作本地库。resource use、credits、detach 在指定工程内执行。先核对许可和内容，提案前纳入所需文件，交付前根据时间线核对署名。
+
+## 参考手法
+
+[参考拆解](techniques.md)使用 reference analyze 生成独立证据，reference save、search、show 管理版本化手法。带 techniques 的方案使用 propose DRAFT --library LIB。未引用手法的工程流程不变。

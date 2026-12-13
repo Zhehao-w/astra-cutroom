@@ -8,6 +8,8 @@
 
 [Phase 5.1 资源库](references/resources.md) 支持跨工程复用音乐、音效、字体、图片和视频。优先查本地，按需获取经过核对的 HTTPS 直链，打包时按记录决定能否复制原文件。
 
+[Phase 5.2 参考拆解](references/techniques.md) 提供画面突变与声音起点线索。Astra 结合语境提炼手法，用当前素材的观察解释如何改编。
+
 ## 从预览到交付
 
 1. 完成预览后运行 screen，查看文件、关键画面、听审副本和技术提示。Astra 记录 verdict 并处理发现的问题。
