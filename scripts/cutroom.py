@@ -22,6 +22,12 @@ def parser():
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor")
     commands.add_parser("portrait-doctor").add_argument("--models", type=Path)
+    cmd = commands.add_parser("faces")
+    cmd.add_argument("source", type=Path)
+    cmd.add_argument("directory", type=Path)
+    cmd.add_argument("--models", type=Path, required=True)
+    cmd.add_argument("--size", type=int, default=960)
+    cmd.add_argument("--details", action="store_true")
     cmd = commands.add_parser("track")
     cmd.add_argument("asset")
     cmd.add_argument("--box", type=float, nargs=4, required=True)
@@ -212,6 +218,9 @@ def dispatch(a, p, folder, checkpoint):
 
 
 def main(a):
+    if a.command == "faces":
+        import face_analysis
+        return face_analysis.analyze(a.source.resolve(), a.models, a.directory, a.size, a.details)
     if a.command == "portrait-doctor":
         import portrait
         return portrait.doctor(a.models)
