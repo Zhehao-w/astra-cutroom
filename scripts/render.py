@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import uuid
 
+import grade
 import media
 import project
 import timeline
@@ -20,17 +21,25 @@ def atempo(rate):
     return f"atempo={rate}" if rate != 1 else "anull"
 
 
-def visual(n, track, w, h, fps):
+def visual(n, track, w, h, fps, work, prefix):
     x, y, bw, bh = n["box"]
     width, height = int(bw*w/2)*2, int(bh*h/2)*2
     count = n["stop"] - n["first"]
     steps = ["setpts=PTS-STARTPTS"]
+    layers = n["layers"]
     if track["hdr"]:
-        steps += ["zscale=t=linear:npl=100", "format=gbrpf32le", "zscale=p=bt709",
-                  "tonemap=tonemap=hable:desat=0", "zscale=t=bt709:m=bt709:r=tv", "format=yuv420p"]
-    steps += [f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2:"
-              "out_color_matrix=bt709:out_range=tv", "format=yuva444p",
-              f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black@0", "setsar=1"]
+        steps.extend(grade.hdr_filters())
+    if layers:
+        steps += [f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2:"
+                  "out_range=pc", "format=gbrap16le", "setsar=1"]
+    else:
+        steps += [f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2:"
+                  "out_color_matrix=bt709:out_range=tv", "format=yuva444p", "setsar=1"]
+    pad = f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black@0"
+    if not layers:
+        steps.append(pad)
+    if layers and n["zoom"] != 1:
+        steps.append(pad)
     if n["zoom"] != 1:
         steps += [f"zoompan=z='1+{n['zoom']-1}*on/{max(1,count-1)}':x='iw/2-iw/zoom/2':"
                   f"y='ih/2-ih/zoom/2':d={count}:s={width}x{height}:fps={fps}"]
@@ -40,8 +49,11 @@ def visual(n, track, w, h, fps):
     else:
         steps += ["settb=AVTB", f"setpts=PTS/{n['speed']}", f"fps={fps}:round=near",
                   f"tpad=stop_mode=clone:stop={count}"]
-    steps += [f"trim=end_frame={count}", f"settb=expr=1/({fps})", "setpts=N",
-              "format=yuva444p"]
+    steps += [f"trim=end_frame={count}", f"settb=expr=1/({fps})", "setpts=N"]
+    if layers:
+        steps.extend([grade.graph(layers, work.parent, work, prefix, n["first"]/float(Fraction(fps))),
+                      "scale=out_color_matrix=bt709:out_range=tv", "format=yuva444p", pad])
+    steps.append("format=yuva444p")
     if (n["brightness"], n["contrast"], n["saturation"]) != (0, 1, 1):
         steps += [f"eq=brightness={n['brightness']}:contrast={n['contrast']}:saturation={n['saturation']}"]
     for side in ("in", "out"):
@@ -107,7 +119,7 @@ def build(plan, assets, paths, work, preview):
         args += ["-i", str(paths[key])]
         if n["visual"]:
             t = next(t for t in tracks if t["codec_type"] == "video")
-            filters, x, y = visual(n, t, w, h, fps)
+            filters, x, y = visual(n, t, w, h, fps, work, f"grade{i}")
             graph.append(f"[{idx}:{t['index']}]{filters}[v{i}]")
             graph.append(f"[{base}][v{i}]overlay=x={x}:y={y}:format=yuv444:eof_action=pass:"
                          f"repeatlast=0:enable='between(n,{n['first']},{n['stop']-1})'[b{i}]")
@@ -186,9 +198,10 @@ def execute(p, folder, draft, preview, checkpoint):
             for key, path in paths.items():
                 if media.digest(path) != key:
                     raise ValueError("source changed during render")
+            task["sha256"] = media.digest(output)
             os.replace(output, out / name)
         task.update(status="done", frames=actual)
-        return dict(warnings=plan["warnings"], file=str(out/name), timeline=plan["digest"], frames=actual, mode=mode)
+        return dict(render_id=token, warnings=plan["warnings"], file=str(out/name), timeline=plan["digest"], frames=actual, mode=mode)
     except Exception as exc:
         task.update(status="failed", error=str(exc))
         raise

@@ -42,6 +42,10 @@ python scripts/cutroom.py -p "../工程" timeline 完整清单摘要
 - 源时刻必须落在引用片段内。变速后计算为镜头开始时间加 (source − in) / speed。找不到、被裁掉或循环引用的锚点必须修正。若锁定标题落在画面外，validate 返回警告，需判断是否有意留黑。
 - 输出长度取最晚结束点，包括音乐和标题。检查未覆盖的区间，可能出现黑场。前后镜头相接用前镜的 end；叠化让新层提前进入并设置 fade_in。后写的画面在上，所有文字层在最上方。
 
+## 调色扩展
+
+可在顶层使用 asset_grades、scene_grades 和 grade，在镜头内使用 scene 和 grade。详见 [调色手册](grading.md)。新调色层在透明度合成之前执行，旧版镜头的 brightness、contrast、saturation 仍在其后执行，避免叠加重复校正。render 返回 render_id，可交给 color-check。试剪摘要覆盖全部调色参数，外部 LUT 使用内容摘要锁定。
+
 ## 可用字段与限制
 
 | 对象 | 字段与规则 |

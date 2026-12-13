@@ -5,6 +5,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+import color_review
+import grade
 import media
 import project
 import render
@@ -16,6 +18,20 @@ def parser():
     root.add_argument("-p", "--project", type=Path, default=Path.cwd())
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor")
+    cmd = commands.add_parser("color-check")
+    cmd.add_argument("render_id")
+    cmd.add_argument("--at", type=float, action="append")
+    cmd = commands.add_parser("color")
+    cmd.add_argument("asset")
+    cmd.add_argument("--at", type=float, default=0)
+    cmd.add_argument("--look", type=Path, action="append", default=[])
+    cmd.add_argument("--time", type=float, default=0)
+    cmd.add_argument("--reference")
+    cmd.add_argument("--reference-at", type=float, default=0)
+    commands.add_parser("lut-import").add_argument("file", type=Path)
+    cmd = commands.add_parser("lut-create")
+    cmd.add_argument("file", type=Path)
+    cmd.add_argument("--size", type=int, choices=[17, 33, 65], default=33)
     commands.add_parser("review")
     commands.add_parser("timeline").add_argument("digest")
     cmd = commands.add_parser("transcript")
@@ -80,6 +96,13 @@ def status(p, verify):
 
 def dispatch(a, p, folder, checkpoint):
     cmd = a.command
+    if cmd == "color-check":
+        return color_review.audit(p, folder, a.render_id, a.at)
+    if cmd == "lut-import":
+        return grade.import_cube(folder, a.file)
+    if cmd == "lut-create":
+        layer = grade.normalize(project.read(a.file))
+        return grade.store_cube(folder, grade.cube(layer, a.size))
     if cmd == "status":
         return status(p, a.verify)
     if cmd == "scan":
@@ -112,6 +135,9 @@ def dispatch(a, p, folder, checkpoint):
     if len(keys) != 1 or not a.asset:
         raise ValueError("use a unique asset ID")
     key = keys[0]
+    if cmd == "color":
+        grade.value(a.time, 0, 86400)
+        return color_review.analyze(p, folder, key, a)
     if cmd == "transcribe":
         return project.transcribe(p, folder, key, a.model, a.language, a.start, a.end, checkpoint)
     if cmd == "transcript":
@@ -146,7 +172,7 @@ def main(a):
         def checkpoint():
             project.save(path, p)
         result = dispatch(a, p, folder, checkpoint)
-        if a.command not in ("status", "search", "timeline"):
+        if a.command not in ("status", "search", "timeline", "color", "color-check", "lut-create", "lut-import"):
             checkpoint()
         return result
 

@@ -2,11 +2,15 @@
 
 让 Astra 先看素材，与你确认创作方向，再在本地剪出可继续修改的作品。
 
-**当前为 Phase 2 基础渲染版。** 已支持本地收料、抽样、素材记录、提案证据和分版本确认。Astra 负责看素材和写方案。CLI 本身不会调用云端模型。确认后可按[时间线手册](references/timeline.md)生成预览与 SDR 成片。完整自主审片与工程打包尚在后续阶段。
+**当前为 Phase 2.5 调色版。** 已支持本地收料、抽样、素材记录、提案证据和分版本确认。Astra 负责看素材和写方案。CLI 本身不会调用云端模型。确认后可按[时间线手册](references/timeline.md)生成预览与 SDR 成片。完整自主审片与工程打包尚在后续阶段。
+
+## 调色
+
+通过[调色手册](references/grading.md)查看样帧与示波器、拆解参考色彩、生成或导入 3D LUT，再将素材校正、单镜头、场景和全片风格按层组合。按需把色彩样帧纳入创作提案。渲染后可检查剪点两侧的色差。当前交付 SDR，不含 Log 还原或动态主体蒙版。
 
 ## 运行前期流程
 
-需要 Python 3.10+、FFmpeg 和 ffprobe。渲染基线在 FFmpeg 7.1.5 验证，需要 libx264，文字需要 drawtext 和对应字体，HDR 输入需要 zscale、tonemap。无需第三方 Python 包。让 Codex 读取 [SKILL.md](SKILL.md)，提供工程与候选目录，要求先给方案。也可在仓库根目录手动检查：
+需要 Python 3.10+、FFmpeg 和 ffprobe。渲染基线在 FFmpeg 7.1.5 验证，需要 libx264，文字需要 drawtext 和对应字体，HDR 输入需要 zscale、tonemap。新调色路径按需使用 lut3d、blend、gblur、noise，样帧分析使用 histogram、waveform、vectorscope。无需第三方 Python 包。让 Codex 读取 [SKILL.md](SKILL.md)，提供工程与候选目录，要求先给方案。也可在仓库根目录手动检查：
 
 ```sh
 python scripts/cutroom.py doctor

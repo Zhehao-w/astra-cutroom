@@ -48,7 +48,8 @@ def authorize(p, draft, preview):
 
 
 def compile_plan(p, draft):
-    fields(draft, "revision width height fps beats clips")
+    from grade import normalize
+    fields(draft, "revision width height fps beats clips grade asset_grades scene_grades")
     revision = integer(draft["revision"], 1, len(p["plans"]))
     require(revision == p["active"], "inactive proposal")
     w, h = (integer(draft[k], 16, 8192) for k in ("width", "height"))
@@ -61,7 +62,7 @@ def compile_plan(p, draft):
     nodes, starts, active = {}, {}, set()
     for c in clips:
         fields(c, "id start duration asset in speed freeze box zoom gain fade_in fade_out "
-                  "brightness contrast saturation text size y color stream")
+                  "brightness contrast saturation text size y color stream grade scene")
         k = project.required(c["id"])
         require(k == c["id"] and k not in nodes, f"invalid or duplicate ID {k}")
         length = number(c["duration"], 1 / fps)
@@ -122,7 +123,16 @@ def compile_plan(p, draft):
         if "time" in n:
             return n["time"]
         active.add(k)
-        a = starts[k]
+        t = when(starts[k])
+        n["time"] = t
+        n["first"] = round(t * fps)
+        n["stop"] = round((t + n["length"]) * fps)
+        n["sample"] = round(t * 48000)
+        n["samples"] = round((t + n["length"]) * 48000) - n["sample"]
+        active.remove(k)
+        return t
+
+    def when(a):
         if not isinstance(a, dict):
             t = number(a)
         else:
@@ -147,17 +157,31 @@ def compile_plan(p, draft):
                     if edge == "end":
                         t += parent["length"]
             t += offset
-        require(0 <= t < 86400, f"{k}: invalid start")
-        n["time"] = t
-        n["first"] = round(t * fps)
-        n["stop"] = round((t + n["length"]) * fps)
-        n["sample"] = round(t * 48000)
-        n["samples"] = round((t + n["length"]) * 48000) - n["sample"]
-        active.remove(k)
+        require(0 <= t < 86400, "invalid start")
         return t
 
     for k in nodes:
         resolve(k)
+    asset_grades = draft.get("asset_grades", {})
+    scene_grades = draft.get("scene_grades", {})
+    require(isinstance(asset_grades, dict) and isinstance(scene_grades, dict), "expected grade maps")
+    used_assets, used_scenes = set(), set()
+    for c in clips:
+        n = nodes[c["id"]]
+        if not n.get("visual"):
+            require(not ({"scene", "grade"} & c.keys()), "only picture clips support grading")
+            continue
+        used_assets.add(n["asset"])
+        scene = c.get("scene")
+        if scene is not None:
+            used_scenes.add(project.required(scene))
+        n["layers"] = []
+        for layers in (asset_grades.get(n["asset"], []), c.get("grade", []),
+                       scene_grades.get(scene, []), draft.get("grade", [])):
+            require(isinstance(layers, list), "grade must be an ordered layer list")
+            n["layers"].extend(normalize(layer, when) for layer in layers)
+    require(set(asset_grades) <= used_assets, "unused grade asset")
+    require(set(scene_grades) <= used_scenes, "unused grade scene")
     require(any(n.get("visual") or n["kind"] == "text" for n in nodes.values()),
             "add an image, video or title to the audio")
     warnings = []
