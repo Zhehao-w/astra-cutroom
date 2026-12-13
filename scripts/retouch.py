@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageCms, ImageOps, ImageDraw
 
+import contour
 import face_analysis
 import media
 import profiles
@@ -83,11 +84,6 @@ def render_patch(rgb, pts, mask, values):
         influence = -.22*knobs["eyes"]*falloff(center,.205,.155)
         dx += (xx-center[0])*influence
         dy += (yy-center[1])*influence
-        jaw = pts[172 if side<0 else 397] - side*.075*width*xaxis
-        shift = side*.052*width*knobs["jaw"]*falloff(jaw,.22,.29)
-        dx += shift*xaxis[0]
-        dy += shift*xaxis[1]
-
     nose = pts[1]
     across = (xx-nose[0])*xaxis[0]+(yy-nose[1])*xaxis[1]
     narrow = .35*knobs["nose"]*across*falloff(nose,.20,.19)
@@ -99,12 +95,20 @@ def render_patch(rgb, pts, mask, values):
     white = np.clip((lum-105)/75,0,1)*np.clip((72-np.ptp(base,axis=2))/45,0,1)
     add(feather(opening,.012*width)*white*knobs["teeth"],[16,23,32])
 
-    if knobs["eyes"] or knobs["nose"] or knobs["jaw"]:
+    shaping = any(knobs[key] for key in contour.SHAPE)
+    if knobs["eyes"] or knobs["nose"]:
         # Restrict displacements to skin and the interior of the face hull.
         hull = cv2.fillConvexPoly(np.zeros_like(mask),
                                   cv2.convexHull(pts.round().astype(np.int32)),255)
         support = feather(hull,width*.055)
-        result = cv2.remap(result,xx+dx*support,yy+dy*support,cv2.INTER_LINEAR,
+        dx *= support
+        dy *= support
+    if shaping:
+        flow = contour.field(pts,knobs,mask.shape,width,xaxis,yaxis)
+        dx += flow[:,:,0]
+        dy += flow[:,:,1]
+    if shaping or knobs["eyes"] or knobs["nose"]:
+        result = cv2.remap(result,xx+dx,yy+dy,cv2.INTER_LINEAR,
                            borderMode=cv2.BORDER_REFLECT_101)
     return np.clip(result.round(),0,255).astype(np.uint8)
 

@@ -12,8 +12,8 @@ from portrait import MODELS
 from timeline import fingerprint, require
 
 CONTROLS = ("smooth", "blemish", "light", "warmth", "under_eye", "teeth", "eyes",
-            "jaw", "nose", "lips", "blush", "brows")
-SIGNED = {"light", "warmth", "eyes", "jaw", "nose"}
+            "jaw", "jaw_angle", "cheek", "chin_width", "chin_length", "nose", "lips", "blush", "brows")
+SIGNED = {"light", "warmth", "eyes", "jaw", "jaw_angle", "cheek", "chin_width", "chin_length", "nose"}
 FORMAT = "cutroom-look-v1"
 SCHEMA = "cutroom-private-v1"
 FILE = "portraits.private.json"

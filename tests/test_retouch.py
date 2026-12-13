@@ -26,7 +26,8 @@ class Retouch(unittest.TestCase):
         for key,cx in enumerate((80,240),1):
             pts = np.tile([cx,80],(478,1))
             pts[[10,152,234,454]] = [[cx,20],[cx,140],[cx-54,80],[cx+54,80]]
-            pts[[172,397]] = [[cx-40,111],[cx+40,111]]
+            theta = np.linspace(-np.pi/2,np.pi/2,21)
+            pts[list(r.contour.ARC)] = np.c_[cx+54*np.sin(theta),80+60*np.cos(theta)].round()
             for side,eye in zip((-1,1),r.EYES):
                 pts[list(eye)] = [cx+side*23,60]
             skin = np.zeros((160,320),np.uint8)
@@ -51,6 +52,55 @@ class Retouch(unittest.TestCase):
             self.assertFalse(np.array_equal(plus,minus),key)
             self.assertTrue(np.array_equal(plus[:,:180],self.base[:,:180]))
             self.assertTrue(np.array_equal(minus[:20],self.base[:20]))
+
+    def contour_field(self, pts, **params):
+        return r.contour.field(pts,dict.fromkeys(r.contour.SHAPE,0.) | params,
+                               (160,160),108.,np.float32([1,0]),np.float32([0,1]))
+
+    def test_jaw_arc_and_guards(self):
+        pts = np.float32(self.faces[0]["points"])
+        pts[[61,291]] = [(52,114),(108,114)]
+        idx = tuple(pts[list(r.contour.ARC)].astype(int).T[::-1])
+        for sign in (1,-1):
+            flow = self.contour_field(pts,jaw=sign*.58)
+            delta = flow[idx]
+            self.assertLess(sign*delta[5,0],-1)
+            np.testing.assert_allclose(delta[:,0],-delta[::-1,0],atol=.01)
+            self.assertLess(np.linalg.norm(delta[10]),.1)
+            self.assertFalse(flow[114,52:109].any())
+            self.assertFalse(flow[:, :18].any())
+            self.assertFalse(flow[[0,-1]].any())
+
+    def test_lower_face_controls(self):
+        pts = np.float32(self.faces[0]["points"])
+        idx = tuple(pts[list(r.contour.ARC)].astype(int).T[::-1])
+        peaks = []
+        for name in ("cheek","jaw_angle","chin_width"):
+            dx = self.contour_field(pts,**{name:1})[idx][:10,0]
+            peaks.append(np.argmin(dx))
+            self.assertLess(dx.min(),-.3)
+        self.assertTrue(peaks[0]<peaks[1]<peaks[2],peaks)
+        for sign in (-1,1):
+            self.assertLess(sign*self.contour_field(pts,chin_length=sign)[140,80,1],-.5)
+        strong = self.contour_field(pts,**dict.fromkeys(r.contour.SHAPE,1))
+        gy,gx = np.gradient(strong,axis=(0,1))
+        self.assertLessEqual(float(np.sqrt((gx*gx+gy*gy).sum(axis=2)).max()),.521)
+
+    def test_pose_and_bad_contours(self):
+        pts = np.float32(self.faces[0]["points"])
+        pts[1,0] += 22
+        flow = self.contour_field(pts,jaw=.6)
+        self.assertGreater(abs(flow[122,42,0]),abs(flow[122,118,0]))
+        pts[1,0] += 90
+        with self.assertRaisesRegex(ValueError,"extreme pose"):
+            self.contour_field(pts,jaw=.6)
+        pts[152] = pts[148]
+        with self.assertRaisesRegex(ValueError,"unreliable"):
+            self.contour_field(pts,jaw=.6)
+        flow[10,10,0] = np.nan
+        with self.assertRaisesRegex(ValueError,"invalid contour"):
+            r.contour.checked(flow,pts[list(r.contour.ARC)])
+
 
     def test_uncertain_and_missing(self):
         with self.assertRaises(ValueError):

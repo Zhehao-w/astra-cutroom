@@ -24,6 +24,8 @@
 | smooth、blemish、under_eye、teeth | 0–1，磨皮、瑕疵淡化、眼下修饰、牙齿提亮 |
 | light、warmth | −1 至 1，负值压暗或偏冷，正值提亮或偏暖 |
 | eyes、jaw、nose | −1 至 1，正值分别放大眼部、收窄下颌、收窄鼻翼 |
+| jaw_angle、cheek、chin_width | −1 至 1，正值分别收窄下颌角区域、脸颊、下巴两侧 |
+| chin_length | −1 至 1，正值拉长下巴，负值缩短 |
 | lips、blush、brows | 0–1，唇色、腮红、眉毛增强 |
 
 ```sh
