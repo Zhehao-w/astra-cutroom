@@ -1,0 +1,196 @@
+"""Fixed FFmpeg graph vocabulary. User paths and title strings stay out of filters."""
+from fractions import Fraction
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import uuid
+
+import media
+import project
+import timeline
+
+
+def atempo(rate):
+    if rate < .5:
+        return f"atempo=0.5,atempo={rate*2}"
+    if rate > 2:
+        return f"atempo=2,atempo={rate/2}"
+    return f"atempo={rate}" if rate != 1 else "anull"
+
+
+def visual(n, track, w, h, fps):
+    x, y, bw, bh = n["box"]
+    width, height = int(bw*w/2)*2, int(bh*h/2)*2
+    count = n["stop"] - n["first"]
+    steps = ["setpts=PTS-STARTPTS"]
+    if track["hdr"]:
+        steps += ["zscale=t=linear:npl=100", "format=gbrpf32le", "zscale=p=bt709",
+                  "tonemap=tonemap=hable:desat=0", "zscale=t=bt709:m=bt709:r=tv", "format=yuv420p"]
+    steps += [f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2:"
+              "out_color_matrix=bt709:out_range=tv", "format=yuva444p",
+              f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black@0", "setsar=1"]
+    if n["zoom"] != 1:
+        steps += [f"zoompan=z='1+{n['zoom']-1}*on/{max(1,count-1)}':x='iw/2-iw/zoom/2':"
+                  f"y='ih/2-ih/zoom/2':d={count}:s={width}x{height}:fps={fps}"]
+    elif n["kind"] == "image" or n["freeze"]:
+        steps += ["trim=end_frame=1", "loop=loop=-1:size=1:start=0",
+                  f"settb=expr=1/({fps})", "setpts=N"]
+    else:
+        steps += ["settb=AVTB", f"setpts=PTS/{n['speed']}", f"fps={fps}:round=near",
+                  f"tpad=stop_mode=clone:stop={count}"]
+    steps += [f"trim=end_frame={count}", f"settb=expr=1/({fps})", "setpts=N",
+              "format=yuva444p"]
+    if (n["brightness"], n["contrast"], n["saturation"]) != (0, 1, 1):
+        steps += [f"eq=brightness={n['brightness']}:contrast={n['contrast']}:saturation={n['saturation']}"]
+    for side in ("in", "out"):
+        length = n["fade_"+side]
+        if length:
+            frames = max(1, round(length*float(Fraction(fps))))
+            start = 0 if side == "in" else max(0, count-frames)
+            steps += [f"fade=t={side}:s={start}:n={frames}:alpha=1"]
+    steps += [f"setpts=PTS+{n['first']}"]
+    return ",".join(steps), int(x*w), int(y*h)
+
+
+def sound(n):
+    steps = ["asetpts=PTS-STARTPTS", "aresample=48000",
+             "aformat=sample_fmts=fltp:channel_layouts=stereo",
+             f"atrim=end_sample={round(n['length']*n['speed']*48000)}",
+             atempo(n["speed"]), f"volume={n['gain']}", f"apad=whole_len={n['samples']}",
+             f"atrim=end_sample={n['samples']}"]
+    for side in ("in", "out"):
+        d = n["fade_"+side]
+        if d:
+            start = 0 if side == "in" else max(0, n["length"]-d)
+            steps.append(f"afade=t={side}:st={start:.9f}:d={d:.9f}")
+    steps.append(f"adelay={n['sample']}S:all=1")
+    return ",".join(steps)
+
+
+def title_font(titles, work):
+    if not any(ord(c) >= 0x3000 for _, n in titles for c in n["text"]):
+        return ""
+    fonts = [Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts/msyh.ttc",
+             Path("/System/Library/Fonts/PingFang.ttc"),
+             Path("/System/Library/Fonts/STHeiti Medium.ttc")]
+    if shutil.which("fc-list"):
+        paths = media.run("fc-list", ":lang=zh-cn", "-f", "%{file}\n").decode(errors="replace")
+        fonts.extend(sorted(map(Path, paths.splitlines()),
+                            key=lambda path: ("NotoSansCJK-Regular" not in path.name, path.name)))
+    for src in fonts:
+        if src.is_file():
+            shutil.copyfile(src, work / "cjk.font")
+            return "fontfile=cjk.font:"
+    raise ValueError("Chinese text requires a local CJK font, check doctor")
+
+
+def build(plan, assets, paths, work, preview):
+    w, h, fps, frames = (plan[k] for k in ("width", "height", "fps", "frames"))
+    samples = round(Fraction(frames * 48000, 1) / Fraction(fps))
+    args, audio, titles = [], [], []
+    graph = [f"color=c=black:s={w}x{h}:r={fps},trim=end_frame={frames},format=yuv444p[base]"]
+    base = "base"
+    idx = 0
+    for i, n in enumerate(plan["clips"]):
+        if n["kind"] == "text":
+            titles.append((i, n))
+            continue
+        key = n["asset"]
+        tracks = assets[key]["tracks"]
+        args += ["-threads", "2"]
+        if n["src"]:
+            args += ["-ss", f"{n['src']:.9f}"]
+        if n["kind"] != "image" and not n["freeze"]:
+            args += ["-t", f"{n['length']*n['speed']:.9f}"]
+        args += ["-i", str(paths[key])]
+        if n["visual"]:
+            t = next(t for t in tracks if t["codec_type"] == "video")
+            filters, x, y = visual(n, t, w, h, fps)
+            graph.append(f"[{idx}:{t['index']}]{filters}[v{i}]")
+            graph.append(f"[{base}][v{i}]overlay=x={x}:y={y}:format=yuv444:eof_action=pass:"
+                         f"repeatlast=0:enable='between(n,{n['first']},{n['stop']-1})'[b{i}]")
+            base = f"b{i}"
+        if n["audio"]:
+            t = next(t for t in tracks if t["codec_type"] == "audio")
+            graph.append(f"[{idx}:{t['index']}]{sound(n)}[a{i}]")
+            audio.append(f"[a{i}]")
+        idx += 1
+    font = title_font(titles, work)
+    for i, n in titles:
+        name = f"title{i}.txt"
+        (work / name).write_text(n["text"], encoding="utf-8")
+        graph.append(f"[{base}]drawtext={font}textfile={name}:expansion=none:fontcolor=0x{n['color']}:"
+                     f"fontsize={max(1,round(h*n['size']))}:borderw={max(1,h//540)}:"
+                     f"x=(w-text_w)/2:y=(h-text_h)*{n['y']}:"
+                     f"enable='between(n,{n['first']},{n['stop']-1})'[b{i}]")
+        base = f"b{i}"
+    scale = ""
+    if preview and max(w, h) > 960:
+        scale = "scale=960:-2," if w >= h else "scale=-2:960,"
+    graph.append(f"[{base}]{scale}format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709[outv]")
+    if audio:
+        graph.append("".join(audio) + f"amix=inputs={len(audio)}:duration=longest:normalize=0,"
+                     f"apad=whole_len={samples},atrim=end_sample={samples},"
+                     "alimiter=limit=0.95:level=false:latency=true[outa]")
+    (work / "graph.txt").write_text(";\n".join(graph), encoding="utf-8")
+    args += ["-filter_complex_threads", "2", "-filter_complex_script", "graph.txt", "-map", "[outv]"]
+    if audio:
+        args += ["-map", "[outa]", "-c:a", "aac", "-b:a", "192k"]
+    return args + ["-c:v", "libx264", "-threads", "4", "-preset", "veryfast" if preview else "medium",
+                   "-crf", "24" if preview else "17", "-colorspace", "bt709", "-color_primaries",
+                   "bt709", "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart"]
+
+
+def execute(p, folder, draft, preview, checkpoint):
+    timeline.authorize(p, draft, preview)
+    plan = timeline.compile_plan(p, draft)
+    paths = {n["asset"]: None for n in plan["clips"] if "asset" in n}
+    for key in paths:
+        paths[key] = project.source(p, key)
+    mode = "preview" if preview else "final"
+    token = uuid.uuid4().hex
+    name = f"{mode}-r{plan['revision']}-{token[:12]}.mp4"
+    out = folder / "outputs"
+    if out.is_symlink():
+        raise ValueError("invalid output directory")
+    out.mkdir(exist_ok=True)
+    task = {"spec": {"mode": mode, "timeline": plan["digest"], "tool": media.version("ffmpeg")},
+            "status": "running", "file": name}
+    p.setdefault("timelines", {})[plan["digest"]] = draft
+    p.setdefault("renders", {})[token] = task
+    checkpoint()
+    try:
+        with tempfile.TemporaryDirectory(dir=folder) as tmp:
+            work = Path(tmp)
+            args = build(plan, p["assets"], paths, work, preview)
+            output = work / "out.mp4"
+            result = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-xerror", *args, output],
+                                    cwd=work, capture_output=True)
+            if result.returncode:
+                raise ValueError(result.stderr.decode(errors="replace")[-1600:] or "render failed")
+            meta = media.probe(output)
+            video = next(t for t in meta["tracks"] if t["codec_type"] == "video")
+            if any(video.get(tag) != "bt709" for tag in ("color_transfer", "color_primaries", "color_space")):
+                raise ValueError("missing BT.709 output tags")
+            require_audio = any(n.get("audio") for n in plan["clips"])
+            if require_audio and not any(t["codec_type"] == "audio" for t in meta["tracks"]):
+                raise ValueError("missing audio")
+            media.run("ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", output,
+                      "-f", "null", "-", timeout=7200)
+            actual = int(media.run("ffprobe", "-v", "error", "-select_streams", "v:0",
+                                   "-show_entries", "stream=nb_frames", "-of", "csv=p=0", output))
+            if actual != plan["frames"]:
+                raise ValueError(f"unexpected frame count {actual}, expected {plan['frames']}")
+            for key, path in paths.items():
+                if media.digest(path) != key:
+                    raise ValueError("source changed during render")
+            os.replace(output, out / name)
+        task.update(status="done", frames=actual)
+        return dict(warnings=plan["warnings"], file=str(out/name), timeline=plan["digest"], frames=actual, mode=mode)
+    except Exception as exc:
+        task.update(status="failed", error=str(exc))
+        raise
+    finally:
+        checkpoint()

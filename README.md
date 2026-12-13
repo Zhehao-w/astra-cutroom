@@ -2,11 +2,11 @@
 
 让 Astra 先看素材，与你确认创作方向，再在本地剪出可继续修改的作品。
 
-**当前为 Phase 1 前期工作版。** 已支持本地收料、抽样、素材记录、提案证据和分版本确认。Astra 负责看素材和写方案。CLI 本身不会调用云端模型。试剪与正式剪辑尚未实现。
+**当前为 Phase 2 基础渲染版。** 已支持本地收料、抽样、素材记录、提案证据和分版本确认。Astra 负责看素材和写方案。CLI 本身不会调用云端模型。确认后可按[时间线手册](references/timeline.md)生成预览与 SDR 成片。完整自主审片与工程打包尚在后续阶段。
 
 ## 运行前期流程
 
-需要 Python 3.10+、FFmpeg 和 ffprobe。无需第三方 Python 包。让 Codex 读取 [SKILL.md](SKILL.md)，提供工程与候选目录，要求先给方案。也可在仓库根目录手动检查：
+需要 Python 3.10+、FFmpeg 和 ffprobe。渲染基线在 FFmpeg 7.1.5 验证，需要 libx264，文字需要 drawtext 和对应字体，HDR 输入需要 zscale、tonemap。无需第三方 Python 包。让 Codex 读取 [SKILL.md](SKILL.md)，提供工程与候选目录，要求先给方案。也可在仓库根目录手动检查：
 
 ```sh
 python scripts/cutroom.py doctor

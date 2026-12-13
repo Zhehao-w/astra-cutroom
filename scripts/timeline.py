@@ -1,0 +1,172 @@
+"""Compile creative timing relationships into a frame/sample plan."""
+from fractions import Fraction
+import hashlib
+import json
+import re
+
+import project
+
+
+def fingerprint(data):
+    raw = json.dumps(data, sort_keys=True, allow_nan=False, separators=(",", ":"))
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def fields(obj, allowed):
+    require(isinstance(obj, dict), "expected an object")
+    extra = set(obj) - set(allowed.split())
+    require(not extra, f"unknown fields: {sorted(extra)}")
+
+
+def number(value, low=0, high=86400):
+    try:
+        n = Fraction(str(value))
+    except (ValueError, ZeroDivisionError):
+        raise ValueError(f"invalid number: {value}") from None
+    require(low <= n <= high, f"{value} outside [{low}, {high}]")
+    return n
+
+
+def integer(value, low, high):
+    require(type(value) is int and low <= value <= high, f"expected integer {low}..{high}")
+    return value
+
+
+def authorize(p, draft, preview):
+    revision = integer(draft["revision"], 1, len(p["plans"]))
+    require(revision == p["active"], "proposal revision is stale")
+    if p["stage"] == "trial_only":
+        require(preview and p["events"][-1].get("trial_hash") == fingerprint(draft),
+                "trial requires the exact approved preview timeline")
+    else:
+        require(p["stage"] == "approved", "proposal not approved")
+
+
+def compile_plan(p, draft):
+    fields(draft, "revision width height fps beats clips")
+    revision = integer(draft["revision"], 1, len(p["plans"]))
+    require(revision == p["active"], "inactive proposal")
+    w, h = (integer(draft[k], 16, 8192) for k in ("width", "height"))
+    require(not (w % 2 or h % 2), "even dimensions required")
+    fps = number(draft["fps"], 1, 120)
+    beats = [number(x) for x in draft.get("beats", [])]
+    require(beats == sorted(set(beats)), "beat times must increase")
+    clips = draft["clips"]
+    require(isinstance(clips, list) and clips, "expected nonempty clips")
+    nodes, starts, active = {}, {}, set()
+    for c in clips:
+        fields(c, "id start duration asset in speed freeze box zoom gain fade_in fade_out "
+                  "brightness contrast saturation text size y color stream")
+        k = project.required(c["id"])
+        require(k == c["id"] and k not in nodes, f"invalid or duplicate ID {k}")
+        length = number(c["duration"], 1 / fps)
+        node = {"id": k, "length": length}
+        for side in ("fade_in", "fade_out"):
+            node[side] = number(c.get(side, 0))
+        require(node["fade_in"] + node["fade_out"] <= length, f"{k}: fades exceed duration")
+        if "text" in c:
+            fields(c, "id start duration text size y color")
+            color = c.get("color", "FFFFFF")
+            require(re.fullmatch("[0-9a-fA-F]{6}", color), "expected RRGGBB")
+            node.update(kind="text", text=project.required(c["text"]), color=color,
+                        size=float(number(c.get("size", .06), .01, .5)),
+                        y=float(number(c.get("y", .85), 0, 1)))
+        else:
+            key = c["asset"]
+            require(key in p["plans"][revision-1]["sources"] and key in p["assets"],
+                    f"{k}: asset not in proposal")
+            asset = p["assets"][key]
+            kind = asset["kind"]
+            stream = c.get("stream", "audio" if kind == "audio" else "both")
+            require(stream in ("audio", "video", "both"), "invalid stream")
+            audio = any(t["codec_type"] == "audio" for t in asset["tracks"])
+            require(stream != "audio" or audio, f"{k}: missing sound")
+            require(kind != "audio" or stream == "audio", f"{k}: audio only")
+            speed = number(c.get("speed", 1), .25, 4)
+            src = number(c.get("in", 0))
+            freeze = c.get("freeze", False)
+            require(type(freeze) is bool, "freeze must be boolean")
+            if kind == "image":
+                require(src == 0 and speed == 1 and not freeze, "still uses duration only")
+            else:
+                limit = number(asset["duration"], 0, 10**9)
+                require(src < limit and (freeze or src + length * speed <= limit),
+                        f"{k}: source range outside duration")
+            if freeze:
+                require(stream != "audio" and speed == 1, "freeze requires a video frame")
+            box = [number(x, 0, 1) for x in c.get("box", [0, 0, 1, 1])]
+            require(len(box) == 4, "expected x,y,width,height")
+            x, y, bw, bh = box
+            require(x+bw <= 1 and y+bh <= 1 and bw*w >= 2 and bh*h >= 2,
+                    f"{k}: invalid box")
+            zoom = number(c.get("zoom", 1), 1, 5)
+            require(zoom == 1 or kind == "image", "zoom currently requires a still")
+            node.update(kind=kind, asset=key, src=src, speed=speed, freeze=freeze,
+                        visual=stream != "audio", audio=audio and stream != "video" and not freeze,
+                        gain=float(number(c.get("gain", 1), 0, 8)), box=list(map(float, box)),
+                        zoom=float(zoom), brightness=float(number(c.get("brightness", 0), -1, 1)),
+                        contrast=float(number(c.get("contrast", 1), 0, 3)),
+                        saturation=float(number(c.get("saturation", 1), 0, 3)))
+        nodes[k] = node
+        starts[k] = c["start"]
+
+    def resolve(k):
+        require(k in nodes, f"missing anchor {k}")
+        require(k not in active, f"cyclic anchor {k}")
+        n = nodes[k]
+        if "time" in n:
+            return n["time"]
+        active.add(k)
+        a = starts[k]
+        if not isinstance(a, dict):
+            t = number(a)
+        else:
+            offset = number(a.get("offset", 0), -86400)
+            if "beat" in a:
+                fields(a, "beat offset")
+                t = beats[integer(a["beat"], 0, len(beats)-1)]
+            else:
+                fields(a, "clip edge source offset")
+                ref = a["clip"]
+                t = resolve(ref)
+                parent = nodes[ref]
+                if "source" in a:
+                    require("edge" not in a and parent["kind"] in ("video", "audio")
+                            and not parent["freeze"], "invalid source anchor")
+                    rel = (number(a["source"]) - parent["src"]) / parent["speed"]
+                    require(0 <= rel < parent["length"], "source anchor cropped out")
+                    t += rel
+                else:
+                    edge = a.get("edge", "start")
+                    require(edge in ("start", "end"), "invalid edge")
+                    if edge == "end":
+                        t += parent["length"]
+            t += offset
+        require(0 <= t < 86400, f"{k}: invalid start")
+        n["time"] = t
+        n["first"] = round(t * fps)
+        n["stop"] = round((t + n["length"]) * fps)
+        n["sample"] = round(t * 48000)
+        n["samples"] = round((t + n["length"]) * 48000) - n["sample"]
+        active.remove(k)
+        return t
+
+    for k in nodes:
+        resolve(k)
+    require(any(n.get("visual") or n["kind"] == "text" for n in nodes.values()),
+            "add an image, video or title to the audio")
+    warnings = []
+    for k, n in nodes.items():
+        if n["kind"] == "text" and not any(
+            v.get("visual") and v["first"] <= n["first"] < v["stop"] for v in nodes.values()
+        ):
+            warnings.append(f"{k}: title starts outside picture, verify intentional black background")
+    return {"warnings": warnings, "revision": revision, "width": w, "height": h, "fps": str(fps),
+            "frames": max(n["stop"] for n in nodes.values()), "digest": fingerprint(draft),
+            "clips": [{k: float(v) if isinstance(v, Fraction) else v for k, v in n.items()}
+                      for n in nodes.values()]}

@@ -7,6 +7,8 @@ import sys
 
 import media
 import project
+import render
+import timeline
 
 
 def parser():
@@ -15,6 +17,7 @@ def parser():
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor")
     commands.add_parser("review")
+    commands.add_parser("timeline").add_argument("digest")
     cmd = commands.add_parser("transcript")
     cmd.add_argument("asset")
     cmd.add_argument("segments", type=Path)
@@ -42,6 +45,12 @@ def parser():
     cmd.add_argument("action", choices=["approve", "trial", "revise"])
     cmd.add_argument("feedback")
     cmd.add_argument("--scope")
+    cmd.add_argument("--trial-plan", type=Path)
+    for name in ("validate", "render"):
+        cmd = commands.add_parser(name)
+        cmd.add_argument("timeline", type=Path)
+        if name == "render":
+            cmd.add_argument("--final", action="store_true")
     cmd = commands.add_parser("clean")
     cmd.add_argument("--limit-mib", type=int, required=True)
     cmd.add_argument("--apply", action="store_true")
@@ -65,6 +74,7 @@ def status(p, verify):
                 report["needs_rescan"] = True
     report["retry"] = [t["spec"] for t in p["tasks"].values()
                        if t["status"] in ("failed", "running") and t["spec"]["source"] in p["assets"]]
+    report["renders"] = p.get("renders", {})
     return report
 
 
@@ -74,6 +84,8 @@ def dispatch(a, p, folder, checkpoint):
         return status(p, a.verify)
     if cmd == "scan":
         return project.scan(p, a.directory, folder, checkpoint)
+    if cmd == "timeline":
+        return p.get("timelines", {})[a.digest]
     if cmd == "review":
         return project.review(p, folder, checkpoint)
     if cmd == "clean":
@@ -84,7 +96,18 @@ def dispatch(a, p, folder, checkpoint):
     if cmd == "propose":
         return project.propose(p, project.read(a.draft))
     if cmd == "decide":
-        return project.decide(p, a.revision, a.action, a.feedback, a.scope)
+        result = project.decide(p, a.revision, a.action, a.feedback, a.scope)
+        if a.trial_plan:
+            if a.action != "trial":
+                raise ValueError("--trial-plan requires trial")
+            plan = timeline.compile_plan(p, project.read(a.trial_plan))
+            result["event"]["trial_hash"] = plan["digest"]
+        return result
+    if cmd in ("validate", "render"):
+        draft = project.read(a.timeline)
+        if cmd == "validate":
+            return timeline.compile_plan(p, draft)
+        return render.execute(p, folder, draft, not a.final, checkpoint)
     keys = [k for k in p["assets"] if k.startswith(a.asset)]
     if len(keys) != 1 or not a.asset:
         raise ValueError("use a unique asset ID")
@@ -123,7 +146,7 @@ def main(a):
         def checkpoint():
             project.save(path, p)
         result = dispatch(a, p, folder, checkpoint)
-        if a.command not in ("status", "search"):
+        if a.command not in ("status", "search", "timeline"):
             checkpoint()
         return result
 
