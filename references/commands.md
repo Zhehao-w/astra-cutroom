@@ -76,3 +76,7 @@ review 返回提案和对应证据文件。展示后等待真实用户反馈。�
 - [一次性工作流](portrait-session.md)涵盖 portrait-doctor --smoke、profile temporary、临时参数和隔离边界。
 - [faces](faces.md) 辅助选片、定位和构图。[本地档案](profiles.md)仅限授权设备。
 - [retouch](retouch.md) 对比静态效果，[photos](photos.md) 导出独立照片，[retouch-video](video-retouch.md) 生成单段视频审片副本。
+
+## 共享资源
+
+见[资源手册](resources.md)。resource add、fetch、search、locate 操作本地库。resource use、credits、detach 在指定工程内执行。先核对许可和内容，提案前纳入所需文件，交付前根据时间线核对署名。

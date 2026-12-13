@@ -63,7 +63,7 @@ def compile_plan(p, draft):
     nodes, starts, active = {}, {}, set()
     for c in clips:
         fields(c, "id start duration asset in speed freeze box zoom gain fade_in fade_out "
-                  "brightness contrast saturation text size y color stream grade scene motion picture mix")
+                  "brightness contrast saturation text font size y color stream grade scene motion picture mix")
         k = project.required(c["id"])
         require(k == c["id"] and k not in nodes, f"invalid or duplicate ID {k}")
         length = number(c["duration"], 1 / fps)
@@ -72,7 +72,12 @@ def compile_plan(p, draft):
             node[side] = number(c.get(side, 0))
         require(node["fade_in"] + node["fade_out"] <= length, f"{k}: fades exceed duration")
         if "text" in c:
-            fields(c, "id start duration text size y color")
+            fields(c, "id start duration text font size y color")
+            if "font" in c:
+                font = c["font"]
+                require(font in p["plans"][revision-1]["sources"] and
+                        p["assets"].get(font,{}).get("kind")=="font","unknown proposal font")
+                node["font"] = font
             color = c.get("color", "FFFFFF")
             require(re.fullmatch("[0-9a-fA-F]{6}", color), "expected RRGGBB")
             node.update(kind="text", text=project.required(c["text"]), color=color,
@@ -83,6 +88,7 @@ def compile_plan(p, draft):
             require(key in p["plans"][revision-1]["sources"] and key in p["assets"],
                     f"{k}: asset not in proposal")
             asset = p["assets"][key]
+            require("font" not in c and asset["kind"]!="font","fonts belong on titles")
             kind = asset["kind"]
             stream = c.get("stream", "audio" if kind == "audio" else "both")
             require(stream in ("audio", "video", "both"), "invalid stream")

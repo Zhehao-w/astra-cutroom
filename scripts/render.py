@@ -137,8 +137,12 @@ def build(plan, assets, paths, work, preview):
             graph.append(f"[{idx}:{t['index']}]{sound(n)}[a{i}]")
             audio.append(f"[a{i}]")
         idx += 1
-    font = title_font(titles, work)
+    default_font = title_font([(i,n) for i,n in titles if "font" not in n], work)
     for i, n in titles:
+        font = default_font
+        if "font" in n:
+            shutil.copyfile(paths[n["font"]],work/f"title{i}.font")
+            font = f"fontfile=title{i}.font:"
         name = f"title{i}.txt"
         (work / name).write_text(n["text"], encoding="utf-8")
         graph.append(f"[{base}]drawtext={font}textfile={name}:expansion=none:fontcolor=0x{n['color']}:"
@@ -171,6 +175,7 @@ def execute(p, folder, draft, preview, checkpoint):
     timeline.authorize(p, draft, preview)
     plan = timeline.compile_plan(p, draft)
     paths = {n["asset"]: None for n in plan["clips"] if "asset" in n}
+    paths.update({n["font"]:None for n in plan["clips"] if "font" in n})
     for key in paths:
         paths[key] = project.source(p, key)
     mode = "preview" if preview else "final"

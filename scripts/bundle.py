@@ -42,6 +42,11 @@ def pack(p, folder, destination, exclusions):
     if p.get("root"):
         require(not destination.resolve().is_relative_to(Path(p["root"]).resolve()),
                 "keep package outside source directory")
+    exclusions = dict(exclusions)
+    for key,item in p["assets"].items():
+        info = item.get("resource")
+        if info and not info["portable"]:
+            exclusions.setdefault(key,info["origin"]+" — "+info["terms"])
     state = deepcopy(p)
     state.pop("root", None)
     state["tasks"] = {}
@@ -83,7 +88,8 @@ def pack(p, folder, destination, exclusions):
         for key, asset in state["assets"].items():
             require(re.fullmatch("[0-9a-f]{64}", key), "invalid asset digest")
             suffix = Path(asset["paths"][0]).suffix.lower()
-            require(suffix in media.MEDIA, "unsupported bundled suffix")
+            require(suffix in media.MEDIA or (asset["kind"]=="font" and suffix in {".ttf",".otf",".ttc"}),
+                    "unsupported bundled suffix")
             name = key + suffix
             state["bundled"][key] = name
             if key in exclusions:

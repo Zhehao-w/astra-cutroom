@@ -70,7 +70,10 @@ def scan(p, root, folder, checkpoint):
         raise ValueError("choose a media directory outside .cutroom")
     if portrait_privacy.private(root):
         raise ValueError("choose a source outside private portrait directories")
-    assets, issues = {}, []
+    if any((parent/".cutroom-library").exists() for parent in (root,*root.parents)):
+        raise ValueError("select library entries with resource use")
+    assets = {k:dict(v,paths=list(v["paths"])) for k,v in p["assets"].items() if "resource" in v}
+    issues = []
     tool = media.version("ffprobe")
     # Never leave an approval active if a replacement scan gets interrupted.
     p["scan_target"] = str(root)
@@ -82,7 +85,7 @@ def scan(p, root, folder, checkpoint):
     def fail(error):
         raise error
     for directory, dirs, files in os.walk(root, onerror=fail):
-        if portrait_privacy.marked(Path(directory)):
+        if portrait_privacy.marked(Path(directory)) or (Path(directory)/".cutroom-library").exists():
             dirs.clear()
             continue
         dirs[:] = sorted(x for x in dirs if x not in {".git", ".cutroom", ".venv"})
@@ -101,7 +104,10 @@ def scan(p, root, folder, checkpoint):
                         partial[key] = entry
                         checkpoint()
                     assets[key] = dict(entry, paths=[])
-                assets[key]["paths"].append(str(path))
+                    if key in p.get("resource_history",{}):
+                        assets[key]["resource"] = p["resource_history"][key]
+                if str(path) not in assets[key]["paths"]:
+                    assets[key]["paths"].append(str(path))
             except (ValueError, OSError, subprocess.SubprocessError) as error:
                 issues.append(dict(path=str(path), error=str(error)))
     old = p.pop("before_scan")
@@ -248,6 +254,9 @@ def review(p, folder, checkpoint):
     for shot in plan["draft"]["shots"]:
         n = notes[shot["note"]]
         key = n["asset"]
+        if p["assets"][key]["kind"]=="font":
+            evidence.append(dict(note=n,reason=shot["reason"],font=p["assets"][key]["resource"]))
+            continue
         audio = p["assets"][key]["kind"] == "audio"
         start = n["start"] if audio else (n["start"] + n["end"]) / 2
         opts = dict(mode="audio" if audio else "sheet", start=start, end=n["end"],

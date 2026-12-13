@@ -21,6 +21,8 @@ def parser():
     root.add_argument("-p", "--project", type=Path, default=Path.cwd())
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor")
+    import resources
+    resources.register(commands.add_parser("resource"))
     cmd = commands.add_parser("portrait-doctor")
     cmd.add_argument("--models", type=Path)
     cmd.add_argument("--smoke", action="store_true")
@@ -149,6 +151,8 @@ def status(p, verify):
     report["assets"] = {}
     for key, item in p["assets"].items():
         report["assets"][key] = {k: item[k] for k in ("kind", "duration", "paths")}
+        if "resource" in item:
+            report["assets"][key]["resource"] = item["resource"]
         if verify:
             try:
                 project.source(p, key)
@@ -163,6 +167,9 @@ def status(p, verify):
 
 
 def dispatch(a, p, folder, checkpoint):
+    if a.command == "resource":
+        import resources
+        return resources.dispatch(a,p)
     cmd = a.command
     if cmd == "locate":
         return workflow.locate(p, folder, a.render_id, a.at, a.query)
@@ -241,6 +248,9 @@ def dispatch(a, p, folder, checkpoint):
 
 
 def main(a):
+    if a.command == "resource" and a.operation not in ("use","credits","detach"):
+        import resources
+        return resources.dispatch(a)
     if a.command == "photos":
         try:
             import photos
