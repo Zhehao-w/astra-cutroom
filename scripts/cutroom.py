@@ -21,6 +21,7 @@ def parser():
     root.add_argument("-p", "--project", type=Path, default=Path.cwd())
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor")
+    commands.add_parser("portrait-doctor").add_argument("--models", type=Path)
     cmd = commands.add_parser("track")
     cmd.add_argument("asset")
     cmd.add_argument("--box", type=float, nargs=4, required=True)
@@ -211,6 +212,9 @@ def dispatch(a, p, folder, checkpoint):
 
 
 def main(a):
+    if a.command == "portrait-doctor":
+        import portrait
+        return portrait.doctor(a.models)
     if a.command == "doctor":
         return media.doctor()
     folder = a.project.resolve() / ".cutroom"
