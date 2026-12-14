@@ -154,6 +154,24 @@ class Video(unittest.TestCase):
                 self.assertEqual(master["bytes"],movie.stat().st_size)
                 end = list(v.face_analysis.frames(movie,640))[-1][1]
                 self.assertGreater(int(end[160,160,0]),int(end[160,500,0]))
+                a.directory = root/"partial"
+                a.plan = dict(clips=[dict(asset=index["sha256"],id=str(i),src=i/10,visual=True,
+                                         speed=1,length=.1,freeze=False) for i in [0,1,2,4]])
+                a.clip = ["1","4"]
+                a.limit_mib = 1
+                short = v.preview(a)
+                self.assertEqual(short["cache_bytes"],master["bytes"]+short["bytes"])
+                self.assertEqual(short["layout"]["ranges"],[[1,2],[4,5]])
+                self.assertEqual(short["processed_frames"],2)
+                self.assertEqual(short["saved_frames"],3)
+                self.assertLess(short["bytes"],master["bytes"])
+                self.assertEqual(len(list(v.face_analysis.frames(a.directory/"portrait.mkv",640))),2)
+                a.directory = root/"over"
+                with patch.object(v,"occupied",return_value=1024**2-1):
+                    with self.assertRaisesRegex(ValueError,"budget"):
+                        v.preview(a)
+                self.assertFalse(a.directory.exists())
+                self.assertTrue(movie.exists())
                 a.directory = root/"mismatch"
                 rows[1]["faces"][0]["track"] = 2
                 with self.assertRaisesRegex(ValueError,"track mismatch"):
@@ -162,3 +180,30 @@ class Video(unittest.TestCase):
                 source.write_bytes(b"changed")
                 with self.assertRaisesRegex(ValueError,"rerun faces"):
                     v.preview(a)
+
+    def test_recovery(self):
+        self.apply(0,[self.face])
+        bad = dict(self.face,points=self.face["points"]+np.float32([60,0]))
+        for i in range(1,9):
+            out,state = self.apply(i/60,[bad if i%2 else self.face])
+            self.assertIn(state,("unstable","settling"))
+            np.testing.assert_array_equal(out,self.frame)
+        levels = [int(self.apply(i/60,[self.face])[0][80,80,0]) for i in range(9,26)]
+        self.assertEqual(levels,sorted(levels))
+        self.assertGreater(levels[-1],levels[0])
+        self.assertEqual(self.apply(.44,[dict(self.face,review=True)])[1],"review")
+        self.assertEqual(self.apply(.46,[self.face])[1],"settling")
+        self.assertEqual(self.apply(.48,[self.face],True)[1],"ramp")
+
+    def test_ranges_and_vfr(self):
+        ranges = v.portrait_ranges
+        base = dict(asset="x",visual=True,freeze=False,src=.1,speed=2,length=.1)
+        plan = dict(clips=[dict(base,id="a"),dict(base,id="b",src=.2),
+                           dict(base,id="still",freeze=True,src=.6)])
+        layout = ranges.mapping(plan,"x",None,10,8)
+        self.assertEqual(layout["ranges"],[[1,4],[6,7]])
+        copies,blocks = ranges.selection([0,.1,.32,.6,.7],layout)
+        self.assertEqual(copies,{1:2,2:1,3:1})
+        self.assertEqual(blocks,[[1,3]])
+        with self.assertRaises(ValueError):
+            ranges.mapping(plan,"x",["missing"],10,8)

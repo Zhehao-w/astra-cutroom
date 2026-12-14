@@ -28,18 +28,23 @@ def feather(mask, width):
     return a*a*(3-2*a)
 
 
+def pose(pts):
+    width = float(np.linalg.norm(pts[454]-pts[234]))
+    require(width >= 64, "face too small for a reliable preview")
+    xaxis = (pts[454]-pts[234])/width
+    yaxis = np.array([-xaxis[1],xaxis[0]],np.float32)
+    require(yaxis @ (pts[152]-pts[10]) > width*.6, "check face pose")
+    return width,xaxis,yaxis
+
+
 def render_patch(rgb, pts, mask, values):
     knobs = dict.fromkeys(profiles.CONTROLS,0.)
     knobs.update(profiles.controls(values))
     if not any(knobs.values()):
         return rgb.copy()
-    width = float(np.linalg.norm(pts[454]-pts[234]))
-    require(width >= 64, "face too small for a reliable preview")
+    width,xaxis,yaxis = pose(pts)
     h,w = mask.shape
     yy,xx = np.indices((h,w),dtype=np.float32)
-    xaxis = (pts[454]-pts[234])/width
-    yaxis = np.array([-xaxis[1],xaxis[0]],np.float32)
-    require(yaxis @ (pts[152]-pts[10]) > width*.6, "check face pose")
     base = rgb.astype(np.float32)
     result = base.copy()
     skin = feather(mask,.061*width)*(mask.astype(np.float32)/255)

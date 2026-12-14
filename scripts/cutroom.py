@@ -47,6 +47,9 @@ def parser():
     cmd.add_argument("--size", type=int, default=1600)
     cmd = commands.add_parser("retouch-video")
     cmd.add_argument("--master", action="store_true")
+    cmd.add_argument("--timeline", type=Path)
+    cmd.add_argument("--clip", action="append")
+    cmd.add_argument("--limit-mib", type=int)
     cmd.add_argument("source", type=Path)
     cmd.add_argument("directory", type=Path)
     cmd.add_argument("--analysis", type=Path, required=True)
@@ -286,6 +289,15 @@ def main(a):
     if a.command == "retouch-video":
         try:
             import video_retouch
+            timeline.require(not a.clip or a.timeline,"--clip requires --timeline")
+            if a.timeline:
+                folder = a.project.resolve()/".cutroom"
+                timeline.require(folder.is_dir() and not folder.is_symlink(),"expected project")
+                with project.lock(folder):
+                    p = project.read(folder/"state.json")
+                    draft = project.read(a.timeline)
+                    timeline.authorize(p,draft,False)
+                    a.plan = timeline.compile_plan(p,draft)
             return video_retouch.preview(a)
         except ImportError as exc:
             raise ValueError("check portrait-doctor for optional dependencies") from exc

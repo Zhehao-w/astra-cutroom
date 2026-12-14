@@ -263,3 +263,35 @@ class Render(unittest.TestCase):
                         if abs(samples[i])>2000)/48000
             self.assertAlmostEqual(beep,t,delta=.003)
             self.assertAlmostEqual(beep,flash,delta=1001/30000)
+
+    def test_packed_portrait(self):
+        import hashlib
+        self.approve()
+        movie = self.root/"portrait.mkv"
+        ff("-f","lavfi","-i","color=green:s=160x90:d=0.5:r=30",
+           "-f","lavfi","-i","color=yellow:s=160x90:d=0.5:r=30",
+           "-filter_complex","[0:v][1:v]concat=n=2:v=1:a=0","-c:v","ffv1",movie)
+        layout = dict(fps=30.,total=90,ranges=[[15,30],[60,75]])
+        digest = hashlib.sha256(movie.read_bytes()).hexdigest()
+        source = self.keys["red"]
+        binding = hashlib.sha256(json.dumps([source,digest,layout],sort_keys=True,
+                                             separators=(",",":")).encode()).hexdigest()
+        summary = self.root/"summary.json"
+        summary.write_text(json.dumps(dict(layout=layout)))
+        self.draft["clips"] = [dict(id=str(i),asset=source,start=i*.5,duration=.5,**{"in":at})
+                               for i,at in enumerate([2,.5])]
+        original = self.output()
+        for clip in self.draft["clips"]:
+            clip["portrait"] = binding
+        result = self.output("--portrait",self.root)
+        self.assertEqual(decode(original,"a"),decode(result,"a"))
+        rgb = decode(result,"v")[::320*180*3]
+        self.assertEqual(len(rgb),30)
+        self.assertTrue(all(x>200 for x in rgb[:15]))
+        self.assertTrue(all(x<30 for x in rgb[15:]))
+        self.draft["clips"][0]["in"] = 1.
+        self.write(self.draft)
+        self.assertIn("outside portrait",self.cli("render",self.file,"--portrait",self.root,fails=True))
+        layout["ranges"][0][1] = 60
+        summary.write_text(json.dumps(dict(layout=layout)))
+        self.cli("render",self.file,"--portrait",self.root,fails=True)

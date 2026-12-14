@@ -2,6 +2,11 @@
 
 **Phase 6 集成候选版。** 入口见 [SKILL.md](../SKILL.md)、[时间线手册](../references/timeline.md) 和 [调色手册](../references/grading.md)。Phase 1 基线 5895505，Phase 2 基线 9f23226，Phase 2.5 基线 15ae5b2。每阶段交付遵循 D17。
 
+## Phase 6 · 人像选段与恢复优化
+
+- 基线 bf6fa16。按[视频精修手册](../references/video-retouch.md)生成时间线使用区间，管理中间片容量。新增恢复等待状态，避免短暂重新检测时反复开启精修。
+- Cloud Linux 完整回归 111 项通过。合成视频选用 180/411 帧，FFV1 文件体积减少约 57%。原尺寸精修和存储按选段执行，原片轨迹复核仍需完整运行。真人转头与持续负载需另行复测。
+
 ## Phase 6 · 集成候选版
 
 - 基线 3d8df98。按 D31 合并开发。新增[全分辨率人像中间片](../references/video-retouch.md)、实际编码器检测、失败重试参数和[安装升级手册](../references/release.md)。音频分析和渲染保留首音轨的初始延迟。

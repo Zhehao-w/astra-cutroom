@@ -14,6 +14,7 @@ import numpy as np
 import face_analysis
 import media
 import portrait_privacy
+import portrait_ranges
 import profiles
 import retouch
 from timeline import fingerprint, require
@@ -61,10 +62,13 @@ class Sequence:
         self.chosen = chosen
         self.controls = controls
         self.history = {}
+        self.recovering = set()
         self.counts = {k:Counter() for k in chosen}
 
     def apply(self, row, frame, faces):
         time = row["time"]
+        if row["cut"]:
+            self.recovering.clear()
         ready = {f["track"]:f for f in faces}
         history = {}
         out = frame
@@ -86,6 +90,20 @@ class Sequence:
                 else:
                     _,start,pts,mask = current
                     amount = min(1.,.25+(time-start)/.16)
+                    if key in self.recovering:
+                        # Fresh pose and mask only. Suppress brief runs of good detections.
+                        u = min(1.,max(0.,(time-start-.065)/.16))
+                        amount = u*u*(3-2*u)
+                        if not amount:
+                            try:
+                                retouch.pose(pts)
+                            except ValueError:
+                                states[key] = "geometry"
+                            else:
+                                history[key] = current
+                                states[key] = "settling"
+                            self.counts[key][states[key]] += 1
+                            continue
                     values = {k:v*amount for k,v in self.controls.items()}
                     updated = [dict(f,points=pts,skin=mask) if f is face else f for f in faces]
                     try:
@@ -103,6 +121,10 @@ class Sequence:
                             self.regions[key] = (area,changed[area].copy())
                         history[key] = current
                         state = "applied" if amount>=1 else "ramp"
+            if state in ("unstable","geometry","overlap") or (state=="review" and key in self.history):
+                self.recovering.add(key)
+            elif state=="applied":
+                self.recovering.discard(key)
             states[key] = state
             self.counts[key][state] += 1
         self.history = history
@@ -209,6 +231,17 @@ def enlarge(faces,size,original):
             for face in faces]
 
 
+def occupied(parent):
+    total = 0
+    for entry in parent.iterdir():
+        if entry.is_symlink() or not entry.is_dir() or not portrait_privacy.marked(entry):
+            continue
+        movie = entry/"portrait.mkv"
+        if not movie.is_symlink() and movie.is_file():
+            total += movie.stat().st_size
+    return total
+
+
 def preview(a):
     source = a.source.resolve()
     index = json.loads((a.analysis/"summary.json").read_text(encoding="utf8"))
@@ -240,6 +273,25 @@ def preview(a):
         analysis_size = size
         full = None
         master = getattr(a,"master",False)
+        plan = getattr(a,"plan",None)
+        limit = getattr(a,"limit_mib",None)
+        require(not plan or master,"--timeline requires --master")
+        require(limit is None or (master and limit>0),"use a positive --limit-mib with --master")
+        available = None
+        if limit is not None:
+            available = limit*1024**2-occupied(dest.parent)
+            require(available>0,"portrait budget already exhausted")
+        layout = blocks = None
+        if plan:
+            times = [json.loads(line)["time"] for line in refs]
+            refs.seek(0)
+            duration = float(stream.get("duration",times[-1]-times[0]+1/fps))
+            layout = portrait_ranges.mapping(plan,index["sha256"],a.clip,fps,round(duration*fps))
+            copies,blocks = portrait_ranges.selection(times,layout)
+            starts = {lo for lo,hi in blocks}
+        def budget():
+            if limit is not None and video.exists():
+                require(video.stat().st_size<=available,"master exceeds budget, shorten selection or raise --limit-mib")
         with ExitStack() as stack:
             if master:
                 video = output/"portrait.mkv"
@@ -248,20 +300,31 @@ def preview(a):
                     size.reverse()
                 require(all(x%2==0 for x in size),"master needs even dimensions")
                 if size!=analysis_size:
-                    full = face_analysis.frames(source,max(size))
+                    full = face_analysis.frames(source,max(size),blocks)
                     stack.callback(full.close)
             pipe = stack.enter_context(encoder(video,size,rate if rate!="0/0" else fps,master))
             report = stack.enter_context((output/"review.jsonl").open("x",encoding="utf8"))
             clock = Clock(pipe,fps)
 
             def emit(info,frame):
-                clock.push(info["time"],frame)
+                if layout:
+                    for _ in range(copies[info["frame"]]):
+                        pipe.write(frame.tobytes())
+                        clock.count += 1
+                else:
+                    clock.push(info["time"],frame)
+                budget()
                 report.write(json.dumps(info)+"\n")
 
             pending = Lookahead(emit)
 
             def render(row,frame,faces):
                 check_frame(json.loads(refs.readline()),row)
+                if layout:
+                    if row["frame"] not in copies:
+                        return
+                    if row["frame"] in starts:
+                        row = dict(row,cut=True)
                 if full is not None:
                     t,frame = next(full,(None,None))
                     require(t==row["time"] and list(frame.shape[1::-1])==size,"master frame mismatch")
@@ -276,9 +339,13 @@ def preview(a):
             if full is not None:
                 require(next(full,None) is None,"extra master frames")
             pending.flush()
-            length = float(stream.get("duration",clock.last-clock.start+1/fps))
-            require(length>clock.last-clock.start and math.isfinite(length),"invalid video duration")
-            clock.until(round(length*fps)/fps)
+            if layout:
+                require(clock.count==sum(hi-lo for lo,hi in layout["ranges"]),"incomplete master")
+            else:
+                length = float(stream.get("duration",clock.last-clock.start+1/fps))
+                require(length>clock.last-clock.start and math.isfinite(length),"invalid video duration")
+                clock.until(round(length*fps)/fps)
+        budget()
         duration = clock.count/fps
         if not master:
             mux(video,source,output/"preview.mp4",meta,duration)
@@ -288,8 +355,15 @@ def preview(a):
         if master:
             require(clock.count>0,"empty portrait master")
             summary["inactive_tracks"] = [k for k,c in seq.counts.items() if not (c["applied"] or c["ramp"])]
-            summary.update(portrait=fingerprint([index["sha256"],media.digest(video)]),
+            binding = [index["sha256"],media.digest(video)]
+            if layout:
+                summary.update(layout=layout,processed_frames=len(copies),saved_frames=layout["total"]-clock.count)
+                binding.append(layout)
+            summary.update(portrait=fingerprint(binding),
                            bytes=video.stat().st_size,source=index["sha256"])
+        if limit is not None:
+            summary["cache_bytes"] = occupied(dest.parent)+summary["bytes"]
+            require(summary["cache_bytes"]<=limit*1024**2,"portrait budget exceeded")
         (output/"summary.json").write_text(json.dumps(summary),encoding="utf8")
         output.rename(dest)
         return summary

@@ -75,7 +75,7 @@ class Tracks:
         return result
 
 
-def frames(path, limit):
+def frames(path, limit, blocks=None):
     if path.suffix.lower() in media.IMAGE | {".heif"}:
         from PIL import Image, ImageOps
         import numpy as np
@@ -97,6 +97,8 @@ def frames(path, limit):
     scale = min(1, limit/max(w,h))
     w,h = (max(2, round(x*scale/2)*2) for x in (w,h))
     chain = [f"scale={w}:{h}"]
+    if blocks:
+        chain.insert(0,"select='"+"+".join(f"between(n,{lo},{hi})" for lo,hi in blocks)+"'")
     if stream["hdr"]:
         chain.extend(grade.hdr_filters())
     # Read presentation timestamps from the same decode, including variable frame rates.

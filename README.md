@@ -2,7 +2,7 @@
 
 让 Astra 先看素材，与你确认创作方向，再在本地剪出可继续修改的作品。
 
-**当前为 Phase 6 候选版。** 见[本地部署、升级与排障](references/release.md)。全分辨率 SDR 人像中间片已接入时间线，真实成片和 Windows 11、M2 Mac 验收待完成。
+**当前为 Phase 6 候选版。** 见[本地部署、升级与排障](references/release.md)。全分辨率 SDR 人像精修支持按时间线选段生成、容量预算和失跟后的渐入恢复，真实成片和 Windows 11、M2 Mac 验收待完成。
 
 已支持本地收料、抽样、素材记录、提案证据和分版本确认。Astra 负责看素材和写方案。CLI 本身不会调用云端模型。确认后可按[时间线手册](references/timeline.md)生成预览与 SDR 成片。已接入[审片、局部修订与工程打包](references/workflow.md)。创作审阅需由 Astra 实际观看和听审，脚本负责检测、定位和校验。
 

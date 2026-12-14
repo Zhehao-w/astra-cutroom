@@ -11,6 +11,7 @@ import grade
 import effects
 import media
 import project
+import portrait_ranges
 import timeline
 
 
@@ -108,6 +109,8 @@ def title_font(titles, work):
 
 def bind_portraits(plan, directories):
     expected = {n["portrait"]:n["asset"] for n in plan["clips"] if "portrait" in n}
+    timeline.require(all(expected[n["portrait"]]==n["asset"] for n in plan["clips"] if "portrait" in n),
+                     "portrait bound to multiple sources")
     bound = {}
     for directory in directories:
         movie = directory/"portrait.mkv"
@@ -115,9 +118,15 @@ def bind_portraits(plan, directories):
             raise ValueError("missing portrait master")
         digest = media.digest(movie)
         matches = [k for k,source in expected.items() if timeline.fingerprint([source,digest])==k]
+        layout = None
+        if not matches:
+            summary = directory/"summary.json"
+            timeline.require(summary.is_file() and not summary.is_symlink(),"missing portrait layout")
+            layout = project.read(summary)["layout"]
+            matches = [k for k,source in expected.items() if timeline.fingerprint([source,digest,layout])==k]
         if len(matches)!=1 or matches[0] in bound:
             raise ValueError("unexpected, duplicate or changed portrait master")
-        bound[matches[0]] = movie.resolve()
+        bound[matches[0]] = movie.resolve(),layout
     if bound.keys()!=expected.keys():
         raise ValueError("supply --portrait DIRECTORY for each required master")
     return bound
@@ -136,6 +145,7 @@ def build(plan, assets, paths, work, preview, portraits=None):
             continue
         key = n["asset"]
         tracks = assets[key]["tracks"]
+        master,layout = portraits[n["portrait"]] if "portrait" in n else (None,None)
         start = len(args)
         args += ["-threads", "2"]
         if n["src"]:
@@ -143,13 +153,17 @@ def build(plan, assets, paths, work, preview, portraits=None):
         if n["kind"] != "image" and not n["freeze"]:
             args += ["-t", f"{n['length']*n['speed']:.9f}"]
         options = args[start:]
-        master = portraits[n["portrait"]] if "portrait" in n else None
+        if layout:
+            seek,count = portrait_ranges.offset(n,layout)
+            args[start:] = ["-threads","2","-ss",f"{seek:.9f}","-t",f"{(count+.25)/layout['fps']:.9f}"]
         args += ["-i", str(master or paths[key])]
         if n["visual"]:
             t = next(t for t in tracks if t["codec_type"] == "video")
             if master:
                 t = dict(t,hdr=False,index=0)
             filters, x, y = visual(n, t, w, h, fps, work, f"grade{i}")
+            if layout:
+                filters = f"trim=end_frame={count},"+filters
             graph.append(f"[{idx}:{t['index']}]{filters}[v{i}]")
             graph.append(f"[{base}][v{i}]overlay=x={x}:y={y}:format=yuv444:eof_action=pass:"
                          f"repeatlast=0:enable='between(n,{n['first']},{n['stop']-1})'[b{i}]")
