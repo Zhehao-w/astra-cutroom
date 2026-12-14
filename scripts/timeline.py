@@ -1,9 +1,11 @@
 """Compile creative timing relationships into a frame/sample plan."""
 from fractions import Fraction
+from graphlib import CycleError, TopologicalSorter
 import hashlib
 import json
 import re
 
+import media
 import project
 
 
@@ -47,6 +49,24 @@ def authorize(p, draft, preview):
         require(p["stage"] == "approved", "proposal not approved")
 
 
+def track_window(p, key, kind, windows):
+    if (key, kind) not in windows:
+        asset = p["assets"][key]
+        if "origin" not in asset:
+            # Upgrade metadata for projects scanned before per-stream checks.
+            asset.update(media.probe(project.source(p, key)))
+        track = next(t for t in asset["tracks"] if t["codec_type"] == kind)
+        origin = asset["origin"]
+        start = Fraction(str(track.get("start_time", origin))) - Fraction(str(origin))
+        duration = Fraction(str(track.get("duration", 0)))
+        if duration > 0:
+            end = start + duration
+        else:
+            end = Fraction(str(media.packet_end(project.source(p, key), track["index"], origin)))
+        windows[key, kind] = (max(0, start), end)
+    return windows[key, kind]
+
+
 def compile_plan(p, draft):
     import effects
     from grade import normalize
@@ -60,7 +80,8 @@ def compile_plan(p, draft):
     require(beats == sorted(set(beats)), "beat times must increase")
     clips = draft["clips"]
     require(isinstance(clips, list) and clips, "expected nonempty clips")
-    nodes, starts, active = {}, {}, set()
+    nodes, starts, windows = {}, {}, {}
+    warnings = []
     for c in clips:
         fields(c, "id start duration asset in speed freeze box zoom gain fade_in fade_out "
                   "brightness contrast saturation text font size y color stream grade scene motion picture mix portrait")
@@ -120,6 +141,25 @@ def compile_plan(p, draft):
                         zoom=float(zoom), brightness=float(number(c.get("brightness", 0), -1, 1)),
                         contrast=float(number(c.get("contrast", 1), 0, 3)),
                         saturation=float(number(c.get("saturation", 1), 0, 3)))
+            end = src + length * speed
+            if node["visual"] and kind == "video":
+                lo, hi = track_window(p, key, "video", windows)
+                # Sub-frame encoder offsets must not rule out the very first freeze frame.
+                valid = src + 1/(2*fps) >= lo if freeze else end > lo and end <= hi + speed/fps
+                require(src < hi and valid,
+                        f"{k}: outside video track [{float(lo):.6f}, {float(hi):.6f})")
+                node["video_src"] = max(0, src-lo)
+                node["video_gap"] = 0 if freeze else max(0, lo-src)/speed
+                if node["video_gap"]*fps >= Fraction(1,2):
+                    warnings.append(f"{k}: picture starts {float(node['video_gap']):.6f}s into clip")
+            if node["audio"]:
+                lo, hi = track_window(p, key, "audio", windows)
+                if src >= hi or end <= lo:
+                    require(stream != "audio" and kind != "audio", f"{k}: outside audio track")
+                    node["audio"] = False
+                    warnings.append(f"{k}: no overlapping audio, video only")
+                elif lo-src > speed/(2*fps) or end > hi + speed/fps:
+                    warnings.append(f"{k}: partial audio track, check silence")
             if "portrait" in c:
                 require(kind=="video" and node["visual"] and isinstance(c["portrait"],str)
                         and re.fullmatch("[0-9a-f]{64}",c["portrait"]),"invalid portrait video binding")
@@ -127,22 +167,6 @@ def compile_plan(p, draft):
             effects.compile_clip(c, node)
         nodes[k] = node
         starts[k] = c["start"]
-
-    def resolve(k):
-        require(k in nodes, f"missing anchor {k}")
-        require(k not in active, f"cyclic anchor {k}")
-        n = nodes[k]
-        if "time" in n:
-            return n["time"]
-        active.add(k)
-        t = when(starts[k])
-        n["time"] = t
-        n["first"] = round(t * fps)
-        n["stop"] = round((t + n["length"]) * fps)
-        n["sample"] = round(t * 48000)
-        n["samples"] = round((t + n["length"]) * 48000) - n["sample"]
-        active.remove(k)
-        return t
 
     def when(a):
         if not isinstance(a, dict):
@@ -155,8 +179,9 @@ def compile_plan(p, draft):
             else:
                 fields(a, "clip edge source offset")
                 ref = a["clip"]
-                t = resolve(ref)
+                require(ref in nodes, f"missing anchor {ref}")
                 parent = nodes[ref]
+                t = parent["time"]
                 if "source" in a:
                     require("edge" not in a and parent["kind"] in ("video", "audio")
                             and not parent["freeze"], "invalid source anchor")
@@ -172,8 +197,27 @@ def compile_plan(p, draft):
         require(0 <= t < 86400, "invalid start")
         return t
 
-    for k in nodes:
-        resolve(k)
+    graph = TopologicalSorter()
+    for k, anchor in starts.items():
+        if isinstance(anchor, dict) and "clip" in anchor:
+            ref = anchor["clip"]
+            require(ref in nodes, f"missing anchor {ref}")
+            graph.add(k, ref)
+        else:
+            graph.add(k)
+    try:
+        for k in graph.static_order():
+            n = nodes[k]
+            t = n["time"] = when(starts[k])
+            n["first"] = round(t * fps)
+            n["stop"] = round((t + n["length"]) * fps)
+            n["sample"] = round(t * 48000)
+            n["samples"] = round((t + n["length"]) * 48000) - n["sample"]
+            if n.get("video_gap"):
+                n["picture_first"] = round((t + n["video_gap"]) * fps)
+                require(n["picture_first"] < n["stop"], f"{k}: no video frame in selection")
+    except CycleError as exc:
+        raise ValueError(f"cyclic anchor {exc.args[1][0]}") from None
     asset_grades = draft.get("asset_grades", {})
     scene_grades = draft.get("scene_grades", {})
     require(isinstance(asset_grades, dict) and isinstance(scene_grades, dict), "expected grade maps")
@@ -196,7 +240,6 @@ def compile_plan(p, draft):
     require(set(scene_grades) <= used_scenes, "unused grade scene")
     require(any(n.get("visual") or n["kind"] == "text" for n in nodes.values()),
             "add an image, video or title to the audio")
-    warnings = []
     for k, n in nodes.items():
         trigger = n.get("mix", {}).get("duck")
         if trigger is not None:
@@ -212,7 +255,7 @@ def compile_plan(p, draft):
         master["loudness"] = float(number(draft["loudness"], -36, -10))
     for k, n in nodes.items():
         if n["kind"] == "text" and not any(
-            v.get("visual") and v["first"] <= n["first"] < v["stop"] for v in nodes.values()
+            v.get("visual") and v.get("picture_first", v["first"]) <= n["first"] < v["stop"] for v in nodes.values()
         ):
             warnings.append(f"{k}: title starts outside picture, verify intentional black background")
     return {**master, "warnings": warnings, "revision": revision, "width": w, "height": h, "fps": str(fps),

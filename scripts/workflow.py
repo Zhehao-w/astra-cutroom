@@ -44,6 +44,14 @@ def technical(path, plan):
     args = ["ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-xerror", "-i", path,
             "-vf", "blackdetect=d=0.08:pix_th=0.08:pic_th=0.98"]
     alerts = list(plan["warnings"])
+    check_motion = any(c["kind"] == "video" and c.get("visual") and not c["freeze"]
+                       for c in plan["clips"])
+    if check_motion:
+        filters = media.run("ffmpeg", "-hide_banner", "-filters")
+        if b" freezedetect " in filters:
+            args[-1] += ",freezedetect=n=-60dB:d=1"
+        else:
+            alerts.append("freezedetect unavailable, check motion manually")
     if a:
         args.extend(["-af", "silencedetect=n=-50dB:d=0.4,volumedetect"])
         if abs(float(a.get("duration", 0))-expected) > 1/fps + .025:
@@ -57,6 +65,20 @@ def technical(path, plan):
     require(proc.returncode == 0, log[-800:] or "decode failure")
     black = [[float(x), float(y)] for x, y in re.findall(
         r"black_start:([\d.e+-]+) black_end:([\d.e+-]+)", log)]
+    edges = re.findall(r"freeze_(?:start|end): ([\d.e+-]+)", log)
+    if len(edges) % 2:
+        edges.append(str(expected))
+    freezes = []
+    for start, end in zip(edges[::2], edges[1::2]):
+        for c in plan["clips"]:
+            if c["kind"] != "video" or not c.get("visual") or c["freeze"]:
+                continue
+            lo = max(float(start), c.get("picture_first", c["first"])/fps)
+            hi = min(float(end), c["stop"]/fps)
+            if hi-lo >= 1:
+                freezes.append(dict(clip=c["id"], start=lo, end=hi))
+    if freezes:
+        alerts.append("near-static video intervals, verify intended motion")
     silence = re.findall(r"silence_(?:start|end): ([\d.e+-]+)", log)
     if len(silence) % 2:
         silence.append(str(expected))
@@ -71,7 +93,7 @@ def technical(path, plan):
     if a and not levels:
         alerts.append("missing volume measurement")
     return dict(duration=expected, picture=[v["width"], v["height"]], audio=bool(a),
-                levels_db=levels, black=black, silence=silent, warnings=alerts)
+                levels_db=levels, black=black, silence=silent, freezes=freezes, warnings=alerts)
 
 
 def screen(p, folder, prefix, times):
@@ -118,6 +140,17 @@ def verdict(p, folder, prefix, decision, notes):
     return record
 
 
+def coverage(plan, title):
+    """Picture IDs and intersections over the whole visible caption."""
+    lo, hi = title["first"], title["stop"]
+    intervals = []
+    for clip in plan["clips"]:
+        start = clip.get("picture_first", clip["first"])
+        if clip.get("visual") and start < hi and lo < clip["stop"]:
+            intervals.append((clip["id"], max(lo, start), min(hi, clip["stop"])))
+    return intervals
+
+
 def compare(p, old, new, allowed):
     """Only sanctioned source objects may change. Resolve dependent events twice."""
     before, after = (timeline.compile_plan(p, x) for x in (old, new))
@@ -143,11 +176,9 @@ def compare(p, old, new, allowed):
         if key not in allowed and a and b and a.get("layers") != b.get("layers"):
             attention.append(f"{key}: dependent grade timing changed")
         if a and b and a["kind"] == "text" and not shifted:
-            def under(plan, frame):
-                return [c["id"] for c in plan["clips"] if c.get("visual")
-                        and c["first"] <= frame < c["stop"]]
-            if under(before, a["first"]) != under(after, b["first"]):
-                attention.append(f"{key}: locked title now covers a different picture")
+            if coverage(before, a) != coverage(after, b):
+                attention.append(f"{key}: locked title now covers a different picture interval")
+                ranges.append([b["first"]/fps, b["stop"]/fps])
         if overwritten or shifted:
             if b and overwritten:
                 ranges.append([max(0, b["first"]/fps-.5), min(after["frames"]/fps, b["stop"]/fps+.5)])
@@ -197,7 +228,12 @@ def revise(p, folder, prefix, new, allowed, feedback, resolution):
     return dict(saved=True, **change)
 
 
-def deliver(p, folder, prefix):
+def latest_revision(p):
+    return next((c for c in reversed(p.get("changes", []))
+                 if p["timelines"][c["timeline"]]["revision"] == p["active"]), None)
+
+
+def deliver(p, folder, prefix, historical=False):
     key, task, draft, path = output(p, folder, prefix)
     timeline.authorize(p, draft, False)
     require(task["spec"]["mode"] == "final", "render a full-quality file first")
@@ -206,11 +242,17 @@ def deliver(p, folder, prefix):
     require(check and last and last["decision"] == "pass" and
             last["screening"] == check["created"] and last["sha256"] == task["sha256"],
             "screen and pass this exact final render first")
+    change = latest_revision(p)
+    against = change["timeline"] if change and change["timeline"] != task["spec"]["timeline"] else None
+    require(not against or historical,
+            f"latest saved revision is {against}, use --historical to select this older edit")
     for n in p.get("deliveries", []):
-        if n["render_id"] == key and n["review"] == last:
+        if n["render_id"] == key and n["review"] == last and n.get("historical_against") == against:
             return dict(file=str(path), **n)
     record = dict(render_id=key, timeline=task["spec"]["timeline"], sha256=task["sha256"],
                   revision=draft["revision"], review=last, created=time.time())
+    if against:
+        record["historical_against"] = against
     p.setdefault("deliveries", []).append(record)
     return dict(file=str(path), **record)
 
@@ -248,8 +290,10 @@ def summary(p):
                     result["next"] = "delivered"
         if any(d["render_id"] == key for d in p.get("deliveries", [])) and not check:
             result["next"] = "archived delivery"
-        if result.get("changes", {}).get("base_render") == key:
+        change = latest_revision(p)
+        if change and change["timeline"] != digest:
             result["next"] = "produce revision"
+            result["pending_timeline"] = change["timeline"]
         break
     return result
 

@@ -1,6 +1,8 @@
 """Fixed FFmpeg graph vocabulary. User paths and title strings stay out of filters."""
 from fractions import Fraction
+import math
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -26,7 +28,8 @@ def atempo(rate):
 def visual(n, track, w, h, fps, work, prefix):
     x, y, bw, bh = n["box"]
     width, height = int(bw*w/2)*2, int(bh*h/2)*2
-    count = n["stop"] - n["first"]
+    first = n.get("picture_first", n["first"])
+    count = n["stop"] - first
     steps = ["setpts=PTS-STARTPTS"]
     layers = n["layers"]
     if track["hdr"]:
@@ -54,11 +57,17 @@ def visual(n, track, w, h, fps, work, prefix):
         steps += ["trim=end_frame=1", "loop=loop=-1:size=1:start=0",
                   f"settb=expr=1/({fps})", "setpts=N"]
     else:
+        # Allow a final source frame to span its normal output interval only.
+        try:
+            rate = Fraction(track["avg_frame_rate"]) or Fraction(fps)
+        except (KeyError, ValueError, ZeroDivisionError):
+            rate = Fraction(fps)
+        pad_frames = 1 + math.ceil(float(Fraction(fps)/rate) / n["speed"])
         steps += ["settb=AVTB", f"setpts=PTS/{n['speed']}", f"fps={fps}:round=near",
-                  f"tpad=stop_mode=clone:stop={count}"]
+                  f"tpad=stop_mode=clone:stop={pad_frames}"]
     steps += [f"trim=end_frame={count}", f"settb=expr=1/({fps})", "setpts=N"]
     if layers:
-        steps.extend([grade.graph(layers, work.parent, work, prefix, n["first"]/float(Fraction(fps))),
+        steps.extend([grade.graph(layers, work.parent, work, prefix, first/float(Fraction(fps))),
                       "scale=out_color_matrix=bt709:out_range=tv", "format=yuva444p", pad])
     steps.append("format=yuva444p")
     if (n["brightness"], n["contrast"], n["saturation"]) != (0, 1, 1):
@@ -70,7 +79,7 @@ def visual(n, track, w, h, fps, work, prefix):
             frames = max(1, round(length*float(Fraction(fps))))
             start = 0 if side == "in" else max(0, count-frames)
             steps += [f"fade=t={side}:s={start}:n={frames}:alpha=1"]
-    steps += [f"setpts=PTS+{n['first']}"]
+    steps += [f"setpts=PTS+{first}"]
     if "motion" in n:
         clock = f"(t-{n['first']/float(Fraction(fps))})"
         px, py = (effects.position(n["motion"], axis, clock) for axis in (1,2))
@@ -108,6 +117,58 @@ def title_font(titles, work):
             shutil.copyfile(src, work / "cjk.font")
             return "fontfile=cjk.font:"
     raise ValueError("Chinese text requires a local CJK font, check doctor")
+
+
+def measure_titles(titles, paths, work, w, h):
+    """Use the actual drawtext build and fonts, including explicit newlines."""
+    if not titles:
+        return {}, []
+    border = max(1, h//540)
+    styles, fonts = {}, {}
+    default_font = title_font([(i,n) for i,n in titles if "font" not in n], work)
+    for i, n in titles:
+        font = default_font
+        if "font" in n:
+            key = n["font"]
+            if key not in fonts:
+                fonts[key] = f"title{i}.font"
+                shutil.copyfile(paths[key], work/fonts[key])
+            font = f"fontfile={fonts[key]}:"
+        name = f"title{i}.txt"
+        (work / name).write_text(n["text"], encoding="utf-8")
+        styles[i] = (f"drawtext={font}textfile={name}:expansion=none:fontcolor=0x{n['color']}:"
+                     f"fontsize={max(1,round(h*n['size']))}:borderw={border}")
+    overflow = []
+    for start in range(0, len(titles), 32):
+        batch = titles[start:start+32]
+        # y is evaluated once per frame. Each drawtext prints one width/height pair.
+        filters = ",".join(styles[i] + ":y='print(text_w);print(text_h);0'" for i,_ in batch)
+        result = subprocess.run(["ffmpeg", "-nostdin", "-nostats", "-v", "repeat+info",
+                                 "-f", "lavfi", "-i", "color=s=16x16", "-frames:v", "1",
+                                 "-vf", filters, "-f", "null", "-"],
+                                cwd=work, capture_output=True, timeout=120)
+        log = result.stderr.decode(errors="replace")
+        sizes = re.findall(r"(?m)^(\d+)\.0+\r?$", log)
+        if result.returncode or len(sizes) != 2*len(batch):
+            raise ValueError("cannot measure drawtext bounds: " + log[-500:])
+        for (_, n), width, height in zip(batch, sizes[::2], sizes[1::2]):
+            top = int((h-int(height))*n["y"])
+            if int(width)+2*border > w or top < border or top+int(height)+border > h:
+                overflow.append(f"{n['id']} at {n['time']:.3f}s: title overflow "
+                                f"({width}x{height} plus border in {w}x{h}), reflow or resize")
+    return styles, overflow
+
+
+def validate(p, draft):
+    plan = timeline.compile_plan(p, draft)
+    titles = [(i,n) for i,n in enumerate(plan["clips"]) if n["kind"] == "text"]
+    if titles:
+        fonts = {n["font"] for _, n in titles if "font" in n}
+        paths = {key: project.source(p, key) for key in fonts}
+        with tempfile.TemporaryDirectory() as tmp:
+            _, warnings = measure_titles(titles, paths, Path(tmp), plan["width"], plan["height"])
+            plan["warnings"].extend(warnings)
+    return plan
 
 
 def bind_portraits(plan, directories):
@@ -159,6 +220,10 @@ def build(plan, assets, paths, work, preview, portraits=None):
         if layout:
             seek,count = portrait_ranges.offset(n,layout)
             args[start:] = ["-threads","2","-ss",f"{seek:.9f}","-t",f"{(count+.25)/layout['fps']:.9f}"]
+        elif master:
+            args[start:] = ["-threads","2","-ss",f"{n['video_src']:.9f}"]
+            if not n["freeze"]:
+                args += ["-t", f"{(n['length']-n['video_gap'])*n['speed']:.9f}"]
         args += ["-i", str(master or paths[key])]
         if n["visual"]:
             t = next(t for t in tracks if t["codec_type"] == "video")
@@ -169,7 +234,7 @@ def build(plan, assets, paths, work, preview, portraits=None):
                 filters = f"trim=end_frame={count},"+filters
             graph.append(f"[{idx}:{t['index']}]{filters}[v{i}]")
             graph.append(f"[{base}][v{i}]overlay=x={x}:y={y}:format=yuv444:eof_action=pass:"
-                         f"repeatlast=0:enable='between(n,{n['first']},{n['stop']-1})'[b{i}]")
+                         f"repeatlast=0:enable='between(n,{n.get('picture_first', n['first'])},{n['stop']-1})'[b{i}]")
             base = f"b{i}"
         if n["audio"]:
             if master:
@@ -179,17 +244,11 @@ def build(plan, assets, paths, work, preview, portraits=None):
             graph.append(f"[{idx}:{t['index']}]{sound(n)}[a{i}]")
             audio.append(f"[a{i}]")
         idx += 1
-    default_font = title_font([(i,n) for i,n in titles if "font" not in n], work)
+    styles, overflow = measure_titles(titles, paths, work, w, h)
+    if overflow:
+        raise ValueError(" | ".join(overflow))
     for i, n in titles:
-        font = default_font
-        if "font" in n:
-            shutil.copyfile(paths[n["font"]],work/f"title{i}.font")
-            font = f"fontfile=title{i}.font:"
-        name = f"title{i}.txt"
-        (work / name).write_text(n["text"], encoding="utf-8")
-        graph.append(f"[{base}]drawtext={font}textfile={name}:expansion=none:fontcolor=0x{n['color']}:"
-                     f"fontsize={max(1,round(h*n['size']))}:borderw={max(1,h//540)}:"
-                     f"x=(w-text_w)/2:y=(h-text_h)*{n['y']}:"
+        graph.append(f"[{base}]{styles[i]}:x=(w-text_w)/2:y=(h-text_h)*{n['y']}:"
                      f"enable='between(n,{n['first']},{n['stop']-1})'[b{i}]")
         base = f"b{i}"
     scale = ""

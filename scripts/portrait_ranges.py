@@ -6,8 +6,9 @@ from timeline import require
 
 def span(node, fps):
     # Seek to the first sample at or after the in point, as for a full master.
-    first = math.ceil(node["src"]*fps-1e-8)
-    end = node["src"]+node["speed"]*node["length"]
+    src = node.get("video_src", node["src"])
+    first = math.ceil(src*fps-1e-8)
+    end = src + node["speed"]*(node["length"]-node.get("video_gap", 0))
     stop = first+1 if node["freeze"] else max(first+1,math.ceil(end*fps-1e-8))
     return first,stop
 

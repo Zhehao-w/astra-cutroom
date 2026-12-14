@@ -32,6 +32,21 @@ def portable_state(p):
     return state
 
 
+def portrait_dependencies(p):
+    dependencies = {}
+    for digest, draft in p.get("timelines", {}).items():
+        bindings = sorted({c["portrait"] for c in draft["clips"] if "portrait" in c})
+        if bindings:
+            dependencies[digest] = bindings
+    return dependencies
+
+
+def required_luts(draft):
+    groups = [draft.get("grade", []), *draft.get("asset_grades", {}).values(),
+              *draft.get("scene_grades", {}).values(), *(c.get("grade", []) for c in draft["clips"])]
+    return {layer["lut"] for group in groups for layer in group if "lut" in layer}
+
+
 def pack(p, folder, destination, exclusions):
     require(p["stage"] != "scanning", "finish scanning before packing")
     require(isinstance(exclusions, dict), "expected digest to retrieval instructions")
@@ -62,9 +77,8 @@ def pack(p, folder, destination, exclusions):
     luts = set()
     for digest, draft in state.get("timelines", {}).items():
         require(timeline.fingerprint(draft) == digest, "damaged timeline")
-        groups = [draft.get("grade", []), *draft.get("asset_grades", {}).values(),
-                  *draft.get("scene_grades", {}).values(), *(c.get("grade", []) for c in draft["clips"])]
-        luts.update(layer["lut"] for group in groups for layer in group if "lut" in layer)
+        luts.update(required_luts(draft))
+    manifest["portrait_dependencies"] = portrait_dependencies(state)
     require(exclusions.keys() <= (p["assets"].keys() | luts), "unknown excluded resource")
     for value in exclusions.values():
         project.required(value)
@@ -119,8 +133,9 @@ def pack(p, folder, destination, exclusions):
         state["bundle_exclusions"] = exclusions
         project.save(target/"state.json", portable_state(state))
         manifest["files"][".cutroom/state.json"] = media.digest(target/"state.json")
+        manifest["archive_complete"] = not (manifest["missing"] or exclusions)
+        manifest["complete"] = manifest["archive_complete"] and not manifest["portrait_dependencies"]
         project.save(staging/"manifest.json", manifest)
         require(not destination.exists(), "destination appeared while packing")
         staging.rename(destination)
-    return dict(directory=str(destination), complete=not (manifest["missing"] or exclusions),
-                **manifest)
+    return dict(directory=str(destination), **manifest)

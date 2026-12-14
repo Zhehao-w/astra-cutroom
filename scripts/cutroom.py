@@ -92,7 +92,9 @@ def parser():
     cmd = commands.add_parser("produce")
     cmd.add_argument("digest")
     cmd.add_argument("--final", action="store_true")
-    commands.add_parser("deliver").add_argument("render_id")
+    cmd = commands.add_parser("deliver")
+    cmd.add_argument("render_id")
+    cmd.add_argument("--historical", action="store_true")
     cmd = commands.add_parser("pack")
     cmd.add_argument("directory", type=Path)
     cmd.add_argument("--exclude", type=Path)
@@ -156,7 +158,7 @@ def parser():
     return root
 
 
-def status(p, verify):
+def status(p, verify, folder=None):
     report = {k: p[k] for k in ("brief", "stage", "issues", "active", "events")}
     if p["stage"] == "scanning":
         report["resume_scan"] = p["scan_target"]
@@ -173,6 +175,31 @@ def status(p, verify):
             except (OSError, ValueError) as e:
                 report["assets"][key]["error"] = str(e)
                 report["needs_rescan"] = True
+    report["portrait_dependencies"] = bundle.portrait_dependencies(p)
+    if verify:
+        damaged = {}
+        for entry in p.get("deliveries", []):
+            key = entry["render_id"]
+            try:
+                _, task, _, _ = workflow.output(p, folder, key)
+                timeline.require(task["sha256"] == entry["sha256"], "delivery digest mismatch")
+            except (KeyError, ValueError, OSError) as exc:
+                damaged[key] = str(exc)
+        report["damaged_deliveries"] = damaged
+        report["timeline_requirements"] = {}
+        checked = {}
+        for digest, draft in p.get("timelines", {}).items():
+            keys = {c[k] for c in draft["clips"] for k in ("font","asset") if k in c}
+            missing = sorted(k for k in keys if k not in report["assets"] or "error" in report["assets"][k])
+            luts = bundle.required_luts(draft)
+            for lut in luts - checked.keys():
+                path = folder/"luts"/(lut+".cube")
+                checked[lut] = (len(lut) == 64 and all(ch in "0123456789abcdef" for ch in lut)
+                                and not path.parent.is_symlink() and not path.is_symlink()
+                                and path.is_file() and media.digest(path) == lut)
+            report["timeline_requirements"][digest] = dict(
+                missing_assets=missing, missing_luts=sorted(k for k in luts if not checked[k]),
+                external_portraits=report["portrait_dependencies"].get(digest, []))
     report["retry"] = [t["spec"] for t in p["tasks"].values()
                        if t["status"] in ("failed", "running") and t["spec"]["source"] in p["assets"]]
     report["renders"] = p.get("renders", {})
@@ -203,7 +230,7 @@ def dispatch(a, p, folder, checkpoint):
         timeline.require(timeline.fingerprint(draft) == digest, "damaged timeline")
         return render.execute(p, folder, draft, not a.final, checkpoint, a.portrait)
     if cmd == "deliver":
-        return workflow.deliver(p, folder, a.render_id)
+        return workflow.deliver(p, folder, a.render_id, a.historical)
     if cmd == "pack":
         return bundle.pack(p, folder, a.directory, project.read(a.exclude) if a.exclude else {})
     if cmd == "color-check":
@@ -214,7 +241,7 @@ def dispatch(a, p, folder, checkpoint):
         layer = grade.normalize(project.read(a.file))
         return grade.store_cube(folder, grade.cube(layer, a.size))
     if cmd == "status":
-        return status(p, a.verify)
+        return status(p, a.verify, folder)
     if cmd == "scan":
         return project.scan(p, a.directory, folder, checkpoint)
     if cmd == "timeline":
@@ -242,7 +269,7 @@ def dispatch(a, p, folder, checkpoint):
     if cmd in ("validate", "render"):
         draft = project.read(a.timeline)
         if cmd == "validate":
-            return timeline.compile_plan(p, draft)
+            return render.validate(p, draft)
         return render.execute(p, folder, draft, not a.final, checkpoint, a.portrait)
     keys = [k for k in p["assets"] if k.startswith(a.asset)]
     if len(keys) != 1 or not a.asset:

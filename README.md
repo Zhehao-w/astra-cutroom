@@ -2,7 +2,7 @@
 
 让 Astra 先看素材，与你确认创作方向，再在本地剪出可继续修改的作品。
 
-**当前为 Phase 6 候选版。** 见[本地部署、升级与排障](references/release.md)。全分辨率 SDR 人像精修支持按时间线选段生成、容量预算和失跟后的渐入恢复，真实成片和 Windows 11、M2 Mac 验收待完成。
+**当前为 Phase 6 候选版。** 见[本地部署、升级与排障](references/release.md)。全分辨率 SDR 人像精修支持按时间线选段生成、容量预算和失跟后的渐入恢复，真实复杂成片和 Windows 11、M2 Mac 验收待完成。轨道边界、字幕越界、固定字幕跨镜和历史交付均已增加检查。
 
 已支持本地收料、抽样、素材记录、提案证据和分版本确认。Astra 负责看素材和写方案。CLI 本身不会调用云端模型。确认后可按[时间线手册](references/timeline.md)生成预览与 SDR 成片。已接入[审片、局部修订与工程打包](references/workflow.md)。创作审阅需由 Astra 实际观看和听审，脚本负责检测、定位和校验。
 
@@ -34,7 +34,7 @@
 
 ## 运行前期流程
 
-需要 Python 3.10+、FFmpeg 和 ffprobe。渲染基线在 FFmpeg 7.1.5 验证，使用 libx264，审片使用 blackdetect、silencedetect、volumedetect，文字需要 drawtext 和对应字体，HDR 输入需要 zscale、tonemap。新调色路径按需使用 lut3d、blend、gblur、noise，样帧分析使用 histogram、waveform、vectorscope。基础剪辑与渲染无需第三方 Python 包。自动分析命令 track、sync 可选用 NumPy。让 Codex 读取 [SKILL.md](SKILL.md)，提供工程与候选目录，要求先给方案。也可在仓库根目录手动检查：
+需要 Python 3.10+、FFmpeg 和 ffprobe。渲染基线在 FFmpeg 7.1.5 验证，使用 libx264，审片使用 blackdetect、silencedetect、volumedetect，可选用 freezedetect 检查近静止区间，文字需要 drawtext 和对应字体，HDR 输入需要 zscale、tonemap。新调色路径按需使用 lut3d、blend、gblur、noise，样帧分析使用 histogram、waveform、vectorscope。基础剪辑与渲染无需第三方 Python 包。自动分析命令 track、sync 可选用 NumPy。让 Codex 读取 [SKILL.md](SKILL.md)，提供工程与候选目录，要求先给方案。也可在仓库根目录手动检查：
 
 ```sh
 python scripts/cutroom.py doctor

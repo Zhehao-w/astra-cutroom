@@ -40,7 +40,7 @@ def doctor():
             info["missing"].append(tool)
     if "ffmpeg" in info:
         for flag, names in {
-            "filters": "scale pad tile zscale tonemap lut3d blend gblur noise histogram waveform vectorscope blackdetect silencedetect volumedetect chromakey backgroundkey dialoguenhance geq deshake rotate hqdn3d unsharp sidechaincompress afftdn pan acompressor equalizer aecho loudnorm subtitles drawtext",
+            "filters": "scale pad tile zscale tonemap lut3d blend gblur noise histogram waveform vectorscope blackdetect freezedetect silencedetect volumedetect chromakey backgroundkey dialoguenhance geq deshake rotate hqdn3d unsharp sidechaincompress afftdn pan acompressor equalizer aecho loudnorm subtitles drawtext",
             "decoders": "h264 hevc aac prores av1 vp9 opus",
             "encoders": "ffv1 png pcm_s16le libx264 libx265 aac h264_nvenc h264_videotoolbox",
         }.items():
@@ -84,6 +84,7 @@ def digest(path):
 def probe(path):
     raw = json.loads(run("ffprobe", "-v", "error", "-show_format", "-show_streams",
                          "-of", "json", path))
+    origin = float(raw["format"].get("start_time", 0))
     tracks = []
     for s in raw.get("streams", []):
         if s["codec_type"] not in ("audio", "video") or s.get("disposition", {}).get("attached_pic"):
@@ -96,6 +97,12 @@ def probe(path):
                          s.get("tags", {}).get("rotate", 0))
             t["rotation"] = int(float(angle))
             t["hdr"] = s.get("color_transfer") in ("arib-std-b67", "smpte2084")
+        # Matroska DURATION tags contain the stream end timestamp, including its offset.
+        if "duration" not in t and "matroska" in raw["format"].get("format_name", ""):
+            tag = s.get("tags", {}).get("DURATION", "")
+            if re.fullmatch(r"\d+:\d+:\d+(?:\.\d+)?", tag):
+                h, m, sec = map(float, tag.split(":"))
+                t["duration"] = h*3600 + m*60 + sec - float(t.get("start_time", origin))
         tracks.append(t)
     if not tracks:
         raise ValueError("no playable tracks")
@@ -105,7 +112,26 @@ def probe(path):
         kind = "image"
     elif not math.isfinite(duration) or duration <= 0:
         raise ValueError("unknown duration")
-    return {"kind": kind, "duration": duration, "tracks": tracks}
+    return {"kind": kind, "duration": duration, "tracks": tracks, "origin": origin}
+
+
+def packet_end(path, index, origin):
+    """Bound memory for long sources without a usable per-stream duration."""
+    import tempfile
+    with tempfile.TemporaryFile() as rows:
+        subprocess.run(["ffprobe", "-v", "error", "-select_streams", str(index),
+                        "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0",
+                        path], stdout=rows, stderr=subprocess.PIPE, check=True, timeout=600)
+        rows.seek(0)
+        end = None
+        for row in rows:
+            parts = row.split(b",")
+            if len(parts) >= 2 and parts[0] != b"N/A":
+                duration = 0 if parts[1].strip() == b"N/A" else float(parts[1])
+                end = max(end or 0, float(parts[0]) + duration - origin)
+    if end is None or not math.isfinite(end):
+        raise ValueError(f"cannot establish duration of stream {index}")
+    return end
 
 
 IMAGE = set(".jpeg .jpg .png .webp .bmp .tif .tiff .heic .avif".split())
