@@ -128,6 +128,21 @@ def analyze(p, folder, key, a):
         return report
 
 
+def change_check(clips, left, right, fps):
+    """Label evidence, without assuming a sampled interval contains a cut."""
+    if right == left+1 and any(right in (c["first"],c["stop"]) for c in clips):
+        return "large color change, verify intended cut"
+    for c in clips:
+        if c["first"] <= left < right < c["stop"]:
+            if c["fade_out"] and right >= c["stop"]-max(1,round(c["fade_out"]*fps)):
+                return "large color change during planned fade-out, verify transition"
+            if c["fade_in"] and left < c["first"]+max(1,round(c["fade_in"]*fps)):
+                return "large color change during planned fade-in, verify transition"
+    if right == left+1:
+        return "large color change between adjacent frames"
+    return "large color change across samples, inspect interval"
+
+
 def audit(p, folder, render_id, times):
     """Sample a verified render around cuts, preserving the findings for Astra."""
     from fractions import Fraction
@@ -148,14 +163,14 @@ def audit(p, folder, render_id, times):
     draft = p["timelines"][task["spec"]["timeline"]]
     fps = float(Fraction(str(draft["fps"])))
     count = task["frames"]
+    clips = []
+    if draft["revision"] == p["active"]:
+        clips = [n for n in compile_plan(p,draft)["clips"] if n.get("visual")]
     if not times:
         frames = {0, count//2, count-1}
-        if draft["revision"] == p["active"]:
-            plan = compile_plan(p, draft)
-            for clip in plan["clips"]:
-                if clip.get("visual"):
-                    for point in (clip["first"], clip["stop"]):
-                        frames.update((point-1, point))
+        for clip in clips:
+            for point in (clip["first"], clip["stop"]):
+                frames.update((point-1, point))
         times = [frame/fps for frame in sorted(frames) if 0 <= frame < count]
     require(all(0 <= t < count/fps for t in times), "review time outside output")
     out = folder / "looks"
@@ -176,7 +191,7 @@ def audit(p, folder, render_id, times):
                 item["delta"] = delta
                 if abs(delta["median_luma_delta"]) > .2 or max(map(abs, delta["rgb_mean_delta"])) > .25:
                     report["warnings"].append(dict(frames=[previous["frame"], frame],
-                                                   check="large color change, verify intended cut"))
+                                                   check=change_check(clips,previous["frame"],frame,fps)))
             for key in ("near_black", "near_white"):
                 if metrics[key] > .1:
                     report["warnings"].append(dict(frame=frame, check=key))

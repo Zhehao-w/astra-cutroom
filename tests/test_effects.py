@@ -71,9 +71,32 @@ class FX(unittest.TestCase):
         self.assertLess(energy(wet,48000), .65*energy(dry,48000))
         self.assertGreater(energy(wet,168000), .85*energy(dry,168000))
 
+    def test_cover(self):
+        # Horizontal motion is timed in output seconds, even on a sped-up clip.
+        src = self.root/"原件"/"pan.mkv"
+        ff("-f","lavfi","-i","color=red:s=320x80:r=30:d=2",
+           "-vf","drawbox=x=160:y=0:w=160:h=80:c=blue:t=fill","-c:v","ffv1",src)
+        key = test_render.Render.add_source(self,src.name)
+        a = dict(id="pan",asset=key,start=0,duration=1,speed=2,
+                 picture={"cover":[[0,0,.5],[1,1,.5]]})
+        self.draft.update(width=80,height=80,clips=[a])
+        for option in ((),("--final",)):
+            rgb = test_render.decode(self.output(*option),"v")
+            for frame,channel in [(0,0),(11,0),(20,2),(29,2)]:
+                self.assertGreater(rgb[((frame*80+40)*80+40)*3+channel],200)
+        a.update(picture={"cover":[1,0]},grade=[{"saturation":1}])
+        rgb = test_render.decode(self.output(),"v")
+        for i in (0,79,80*79,80*80-1):
+            self.assertGreater(rgb[i*3+2],200)
+        a.update(asset=self.keys["still"],speed=1,picture={"cover":[[0,0,0],[1,1,1]]})
+        self.write(self.draft)
+        self.cli("validate",self.file,fails=True)
+
     def test_invalid(self):
         a, b = self.draft["clips"]
-        for patch in [dict(motion=[[0,0,1],[0,1,1]]), dict(mix={"duck":"two"}),
+        for patch in [dict(picture={"cover":[-1,.5]}), dict(picture={"cover":[1]}),
+                      dict(picture={"cover":[[1,.2,0],[0,.5,1]]}),
+                      dict(motion=[[0,0,1],[0,1,1]]), dict(mix={"duck":"two"}),
                       dict(picture={"key":{"color":"x;null"}}), dict(mix={"pan":2}),
                       dict(picture={"matte":{"shape":"box","width":1,"motion":[]}})]:
             self.write({**self.draft, "clips":[{**a,**patch},b]})

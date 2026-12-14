@@ -111,6 +111,14 @@ class Grades(unittest.TestCase):
         self.write({"exposure":1,"grain":.1})
         self.cli("lut-create",self.file,fails=True)
 
+    def test_change_context(self):
+        from color_review import change_check
+        clip = dict(first=30,stop=90,fade_in=.2,fade_out=.3)
+        for left,right,expected in [(29,30,"cut"),(30,45,"fade-in"),(60,89,"fade-out"),
+                                    (48,49,"adjacent"),(40,55,"interval")]:
+            self.assertIn(expected,change_check([clip],left,right,30))
+        self.assertNotIn("cut",change_check([],29,30,30))
+
     def test_review_cut(self):
         self.approve()
         self.draft["grade"] = [{"temperature":.3, "mix":.5}]

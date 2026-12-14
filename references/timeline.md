@@ -52,6 +52,7 @@ python scripts/cutroom.py -p "../工程" timeline 完整清单摘要
 
 | 对象 | 字段与规则 |
 | --- | --- |
+| 取景 | 默认完整显示。可用 [picture.cover](effects.md) 铺满片段框，指定静态裁切位置或随播放时间移动 |
 | 视频与音频 | asset 为完整 SHA-256。in 默认 0，speed 在 0.25–4 之间。原片须覆盖 duration × speed。stream 可选 video、audio 或 both，默认使用可用音画，取首条相应轨道 |
 | 定格 | 视频使用 freeze 为 true，在 in 处冻结画面并静音。若要延续声音，单独铺 audio 轨 |
 | 构图 | box 使用归一化的左、上、宽、高，默认全屏。等比例适配并居中，空白透出下层。图片 zoom 为中心放大终值 1–5 |

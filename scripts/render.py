@@ -33,12 +33,15 @@ def visual(n, track, w, h, fps, work, prefix):
         steps.extend(grade.hdr_filters())
     fx = n.get("picture", {})
     steps.extend(effects.repair(fx))
-    if layers:
-        steps += [f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2:"
-                  "out_range=pc", "format=gbrap16le", "setsar=1"]
+    scale = f"scale={width}:{height}:"
+    if "cover" in fx:
+        steps.append(effects.cover(fx["cover"],width,height,n["speed"]))
     else:
-        steps += [f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2:"
-                  "out_color_matrix=bt709:out_range=tv", "format=yuva444p", "setsar=1"]
+        scale += "force_original_aspect_ratio=decrease:force_divisible_by=2:"
+    if layers:
+        steps += [scale+"out_range=pc", "format=gbrap16le", "setsar=1"]
+    else:
+        steps += [scale+"out_color_matrix=bt709:out_range=tv", "format=yuva444p", "setsar=1"]
     pad = f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black@0"
     if not layers:
         steps.append(pad)

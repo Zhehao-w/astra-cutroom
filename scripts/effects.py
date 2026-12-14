@@ -38,9 +38,18 @@ def compile_clip(c, n):
     if "picture" in c:
         require(n["visual"], "picture requires visual stream")
         raw = c["picture"]
-        fields(raw, "stabilize tilt denoise sharpen key matte opacity crop background")
-        fx = options({k:v for k,v in raw.items() if k not in ("key","matte","stabilize")},
+        fields(raw, "stabilize tilt denoise sharpen key matte opacity crop cover background")
+        fx = options({k:v for k,v in raw.items() if k not in ("key","matte","stabilize","cover")},
                      dict(background=(.01,1), tilt=(-45,45), denoise=(0,10), sharpen=(0,1.5), opacity=(0,1), crop=(0,.3)))
+        if "cover" in raw:
+            anchor = raw["cover"]
+            require(isinstance(anchor,list) and anchor,"cover needs [x,y] or timed anchors")
+            if isinstance(anchor[0],list):
+                require(n["kind"]=="video" and not n["freeze"],"moving cover needs moving video")
+                fx["cover"] = motion(anchor)
+            else:
+                require(len(anchor)==2,"expected two cover coordinates")
+                fx["cover"] = [float(number(v,0,1)) for v in anchor]
         if "stabilize" in raw:
             require(type(raw["stabilize"]) is bool and n["kind"] == "video" and not n["freeze"],
                     "stabilize requires moving video and a boolean")
@@ -73,6 +82,18 @@ def compile_clip(c, n):
             fx["duck"] = raw["duck"]
         fx.update(toolbox.compile_audio(raw))
         n["mix"] = fx
+
+
+def cover(anchor, width, height, speed):
+    """Crop in display orientation, before resizing. Traverse only excess pixels."""
+    if isinstance(anchor[0],list):
+        x,y = (position(anchor,axis,f"(t/{speed})") for axis in (1,2))
+    else:
+        x,y = anchor
+    ratio = f"({width}/{height}/if(gt(sar,0),sar,1))"
+    return (f"crop=w='max(2,2*trunc(min(iw,ih*{ratio})/2))':"
+            f"h='max(2,2*trunc(min(ih,iw/{ratio})/2))':"
+            f"x='(iw-ow)*({x})':y='(ih-oh)*({y})':exact=1")
 
 
 def repair(fx):
