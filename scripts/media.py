@@ -42,7 +42,7 @@ def doctor():
         for flag, names in {
             "filters": "scale pad tile zscale tonemap lut3d blend gblur noise histogram waveform vectorscope blackdetect silencedetect volumedetect chromakey backgroundkey dialoguenhance geq deshake rotate hqdn3d unsharp sidechaincompress afftdn pan acompressor equalizer aecho loudnorm subtitles drawtext",
             "decoders": "h264 hevc aac prores av1 vp9 opus",
-            "encoders": "png pcm_s16le libx264 libx265 aac h264_nvenc h264_videotoolbox",
+            "encoders": "ffv1 png pcm_s16le libx264 libx265 aac h264_nvenc h264_videotoolbox",
         }.items():
             rows = run("ffmpeg", "-hide_banner", "-" + flag).decode(errors="replace")
             found = {line.split()[1] for line in rows.splitlines() if len(line.split()) >= 2}
@@ -134,7 +134,7 @@ def inspect(path, asset, options, dest):
     mapping = ["-map", f"0:{track['index']}"]
     if audio:
         run(*base, "-ss", str(start), "-i", path, *mapping, "-t", str(end-start),
-            "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", dest, timeout=1800)
+            "-af","aresample=16000:first_pts=0","-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", dest, timeout=1800)
         log = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", dest,
                               "-af", "volumedetect", "-f", "null", "-"],
                              capture_output=True, timeout=300, check=True).stderr.decode(errors="replace")
@@ -183,3 +183,32 @@ def inspect(path, asset, options, dest):
         "-i", "-", "-vf", f"tile={cols}x{rows}:nb_frames={count}", "-frames:v", "1",
         dest, data=b"".join(frames))
     return {"columns": cols, "requested_seconds": times, "hdr_to_sdr": track["hdr"]}
+
+
+def smoke(info):
+    """Probe installed encoders with generated samples. Never choose a device for the user."""
+    import tempfile
+    import time
+    results = {}
+    if info["missing"]:
+        return {"blocked":info["missing"]}
+    with tempfile.TemporaryDirectory() as tmp:
+        for codec in ("libx264","h264_nvenc","h264_videotoolbox"):
+            if not info["encoders"].get(codec):
+                results[codec] = {"status":"unavailable"}
+                continue
+            path = Path(tmp)/(codec+".mp4")
+            start = time.monotonic()
+            try:
+                run("ffmpeg","-nostdin","-v","error","-f","lavfi","-i",
+                    "testsrc2=s=1280x720:d=1:r=30","-f","lavfi","-i","sine=d=1:r=48000",
+                    "-c:v",codec,"-threads","2","-c:a","aac",path,timeout=60)
+                tracks = probe(path)["tracks"]
+                if [t["codec_name"] for t in tracks]!=["h264","aac"]:
+                    raise ValueError("unexpected output streams")
+                run("ffmpeg","-nostdin","-v","error","-xerror","-i",path,"-f","null","-",timeout=60)
+                results[codec] = {"status":"ok","bytes":path.stat().st_size,
+                                  "seconds":round(time.monotonic()-start,3)}
+            except (OSError,ValueError,subprocess.SubprocessError) as error:
+                results[codec] = {"status":"failed","error":str(error)[-400:]}
+    return results

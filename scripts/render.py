@@ -75,7 +75,7 @@ def visual(n, track, w, h, fps, work, prefix):
 
 
 def sound(n):
-    steps = ["asetpts=PTS-STARTPTS", "aresample=48000",
+    steps = ["aresample=48000:first_pts=0",
              "aformat=sample_fmts=fltp:channel_layouts=stereo",
              f"atrim=end_sample={round(n['length']*n['speed']*48000)}",
              atempo(n["speed"]), *effects.audio(n.get("mix", {})), f"volume={n['gain']}", f"apad=whole_len={n['samples']}",
@@ -106,7 +106,24 @@ def title_font(titles, work):
     raise ValueError("Chinese text requires a local CJK font, check doctor")
 
 
-def build(plan, assets, paths, work, preview):
+def bind_portraits(plan, directories):
+    expected = {n["portrait"]:n["asset"] for n in plan["clips"] if "portrait" in n}
+    bound = {}
+    for directory in directories:
+        movie = directory/"portrait.mkv"
+        if movie.is_symlink() or not movie.is_file():
+            raise ValueError("missing portrait master")
+        digest = media.digest(movie)
+        matches = [k for k,source in expected.items() if timeline.fingerprint([source,digest])==k]
+        if len(matches)!=1 or matches[0] in bound:
+            raise ValueError("unexpected, duplicate or changed portrait master")
+        bound[matches[0]] = movie.resolve()
+    if bound.keys()!=expected.keys():
+        raise ValueError("supply --portrait DIRECTORY for each required master")
+    return bound
+
+
+def build(plan, assets, paths, work, preview, portraits=None):
     w, h, fps, frames = (plan[k] for k in ("width", "height", "fps", "frames"))
     samples = round(Fraction(frames * 48000, 1) / Fraction(fps))
     args, audio, titles = [], [], []
@@ -119,20 +136,28 @@ def build(plan, assets, paths, work, preview):
             continue
         key = n["asset"]
         tracks = assets[key]["tracks"]
+        start = len(args)
         args += ["-threads", "2"]
         if n["src"]:
             args += ["-ss", f"{n['src']:.9f}"]
         if n["kind"] != "image" and not n["freeze"]:
             args += ["-t", f"{n['length']*n['speed']:.9f}"]
-        args += ["-i", str(paths[key])]
+        options = args[start:]
+        master = portraits[n["portrait"]] if "portrait" in n else None
+        args += ["-i", str(master or paths[key])]
         if n["visual"]:
             t = next(t for t in tracks if t["codec_type"] == "video")
+            if master:
+                t = dict(t,hdr=False,index=0)
             filters, x, y = visual(n, t, w, h, fps, work, f"grade{i}")
             graph.append(f"[{idx}:{t['index']}]{filters}[v{i}]")
             graph.append(f"[{base}][v{i}]overlay=x={x}:y={y}:format=yuv444:eof_action=pass:"
                          f"repeatlast=0:enable='between(n,{n['first']},{n['stop']-1})'[b{i}]")
             base = f"b{i}"
         if n["audio"]:
+            if master:
+                idx += 1
+                args += options + ["-i",str(paths[key])]
             t = next(t for t in tracks if t["codec_type"] == "audio")
             graph.append(f"[{idx}:{t['index']}]{sound(n)}[a{i}]")
             audio.append(f"[a{i}]")
@@ -171,7 +196,7 @@ def build(plan, assets, paths, work, preview):
                    "bt709", "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart"]
 
 
-def execute(p, folder, draft, preview, checkpoint):
+def execute(p, folder, draft, preview, checkpoint, directories=()):
     timeline.authorize(p, draft, preview)
     plan = timeline.compile_plan(p, draft)
     paths = {n["asset"]: None for n in plan["clips"] if "asset" in n}
@@ -193,7 +218,8 @@ def execute(p, folder, draft, preview, checkpoint):
     try:
         with tempfile.TemporaryDirectory(dir=folder) as tmp:
             work = Path(tmp)
-            args = build(plan, p["assets"], paths, work, preview)
+            portraits = bind_portraits(plan,directories)
+            args = build(plan, p["assets"], paths, work, preview, portraits)
             output = work / "out.mp4"
             result = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-xerror", *args, output],
                                     cwd=work, capture_output=True)
@@ -215,6 +241,8 @@ def execute(p, folder, draft, preview, checkpoint):
             for key, path in paths.items():
                 if media.digest(path) != key:
                     raise ValueError("source changed during render")
+            if portraits:
+                bind_portraits(plan,directories)
             task["sha256"] = media.digest(output)
             os.replace(output, out / name)
         task.update(status="done", frames=actual)

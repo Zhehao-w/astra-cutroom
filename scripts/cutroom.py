@@ -20,7 +20,7 @@ def parser():
     root = argparse.ArgumentParser(description=__doc__)
     root.add_argument("-p", "--project", type=Path, default=Path.cwd())
     commands = root.add_subparsers(dest="command", required=True)
-    commands.add_parser("doctor")
+    commands.add_parser("doctor").add_argument("--smoke",action="store_true")
     commands.add_parser("tools").add_argument("--check",action="store_true")
     import craft
     craft.register(commands.add_parser("craft"))
@@ -46,6 +46,7 @@ def parser():
     cmd.add_argument("--compare", action="store_true")
     cmd.add_argument("--size", type=int, default=1600)
     cmd = commands.add_parser("retouch-video")
+    cmd.add_argument("--master", action="store_true")
     cmd.add_argument("source", type=Path)
     cmd.add_argument("directory", type=Path)
     cmd.add_argument("--analysis", type=Path, required=True)
@@ -143,6 +144,8 @@ def parser():
         cmd.add_argument("timeline", type=Path)
         if name == "render":
             cmd.add_argument("--final", action="store_true")
+    for name in ("render","produce"):
+        commands.choices[name].add_argument("--portrait",type=Path,action="append",default=[])
     cmd = commands.add_parser("clean")
     cmd.add_argument("--limit-mib", type=int, required=True)
     cmd.add_argument("--apply", action="store_true")
@@ -195,7 +198,7 @@ def dispatch(a, p, folder, checkpoint):
         digest = workflow.one(p.get("timelines", {}), a.digest)
         draft = p["timelines"][digest]
         timeline.require(timeline.fingerprint(draft) == digest, "damaged timeline")
-        return render.execute(p, folder, draft, not a.final, checkpoint)
+        return render.execute(p, folder, draft, not a.final, checkpoint, a.portrait)
     if cmd == "deliver":
         return workflow.deliver(p, folder, a.render_id)
     if cmd == "pack":
@@ -237,7 +240,7 @@ def dispatch(a, p, folder, checkpoint):
         draft = project.read(a.timeline)
         if cmd == "validate":
             return timeline.compile_plan(p, draft)
-        return render.execute(p, folder, draft, not a.final, checkpoint)
+        return render.execute(p, folder, draft, not a.final, checkpoint, a.portrait)
     keys = [k for k in p["assets"] if k.startswith(a.asset)]
     if len(keys) != 1 or not a.asset:
         raise ValueError("use a unique asset ID")
@@ -302,7 +305,10 @@ def main(a):
         import portrait
         return portrait.doctor(a.models,a.smoke)
     if a.command == "doctor":
-        return media.doctor()
+        info = media.doctor()
+        if a.smoke:
+            info["smoke"] = media.smoke(info)
+        return info
     folder = a.project.resolve() / ".cutroom"
     if folder.is_symlink():
         raise ValueError("project directory cannot be a link")

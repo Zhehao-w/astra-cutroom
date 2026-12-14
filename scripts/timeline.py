@@ -63,7 +63,7 @@ def compile_plan(p, draft):
     nodes, starts, active = {}, {}, set()
     for c in clips:
         fields(c, "id start duration asset in speed freeze box zoom gain fade_in fade_out "
-                  "brightness contrast saturation text font size y color stream grade scene motion picture mix")
+                  "brightness contrast saturation text font size y color stream grade scene motion picture mix portrait")
         k = project.required(c["id"])
         require(k == c["id"] and k not in nodes, f"invalid or duplicate ID {k}")
         length = number(c["duration"], 1 / fps)
@@ -120,6 +120,10 @@ def compile_plan(p, draft):
                         zoom=float(zoom), brightness=float(number(c.get("brightness", 0), -1, 1)),
                         contrast=float(number(c.get("contrast", 1), 0, 3)),
                         saturation=float(number(c.get("saturation", 1), 0, 3)))
+            if "portrait" in c:
+                require(kind=="video" and node["visual"] and isinstance(c["portrait"],str)
+                        and re.fullmatch("[0-9a-f]{64}",c["portrait"]),"invalid portrait video binding")
+                node["portrait"] = c["portrait"]
             effects.compile_clip(c, node)
         nodes[k] = node
         starts[k] = c["start"]

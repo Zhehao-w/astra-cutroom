@@ -122,14 +122,14 @@ class Video(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root/"clip.mkv"
-            ff("-f","lavfi","-i","color=s=320x160:r=10:d=0.5","-f","lavfi","-i",
+            ff("-f","lavfi","-i","color=gray:s=640x320:r=10:d=0.5","-f","lavfi","-i",
                "sine=d=0.5","-c:v","ffv1","-c:a","pcm_s16le",source)
             a = SimpleNamespace(source=source,analysis=root,models=root,look=root/"look.json",
                                 directory=root/"preview",face=[1])
             v.profiles.write_look(a.look,{"light":.7})
             index = dict(sha256=v.media.digest(source),frames=5,limit=320,picks={"1":{}})
             (root/"summary.json").write_text(json.dumps(index))
-            rows = [dict(time=i*.1,frame=i,cut=False,rejected=0,size=[320,160],
+            rows = [dict(time=i/10,frame=i,cut=False,rejected=0,size=[320,160],
                          faces=[dict(track=1,status="continued",review=False,box=self.face["box"])])
                     for i in range(5)]
             (root/"frames.jsonl").write_text("".join(json.dumps(r)+"\n" for r in rows))
@@ -145,6 +145,15 @@ class Video(unittest.TestCase):
                 meta = v.media.probe(a.directory/"preview.mp4")
                 self.assertAlmostEqual(meta["duration"],.5,delta=.03)
                 self.assertEqual([s["codec_type"] for s in meta["tracks"]],["video","audio"])
+                a.directory = root/"full"
+                a.master = True
+                master = v.preview(a)
+                self.assertEqual(master["size"],[640,320])
+                self.assertEqual(len(master["portrait"]),64)
+                movie = a.directory/"portrait.mkv"
+                self.assertEqual(master["bytes"],movie.stat().st_size)
+                end = list(v.face_analysis.frames(movie,640))[-1][1]
+                self.assertGreater(int(end[160,160,0]),int(end[160,500,0]))
                 a.directory = root/"mismatch"
                 rows[1]["faces"][0]["track"] = 2
                 with self.assertRaisesRegex(ValueError,"track mismatch"):

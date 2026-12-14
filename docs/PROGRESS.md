@@ -1,6 +1,12 @@
 # 开发进度
 
-**Phase 5 创作积累开发版。** 入口见 [SKILL.md](../SKILL.md)、[时间线手册](../references/timeline.md) 和 [调色手册](../references/grading.md)。Phase 1 基线 5895505，Phase 2 基线 9f23226，Phase 2.5 基线 15ae5b2。每阶段交付遵循 D17。
+**Phase 6 集成候选版。** 入口见 [SKILL.md](../SKILL.md)、[时间线手册](../references/timeline.md) 和 [调色手册](../references/grading.md)。Phase 1 基线 5895505，Phase 2 基线 9f23226，Phase 2.5 基线 15ae5b2。每阶段交付遵循 D17。
+
+## Phase 6 · 集成候选版
+
+- 基线 3d8df98。按 D31 合并开发。新增[全分辨率人像中间片](../references/video-retouch.md)、实际编码器检测、失败重试参数和[安装升级手册](../references/release.md)。音频分析和渲染保留首音轨的初始延迟。
+- Cloud Linux 完整回归 108 项通过。已验证合成工程、专用人像模型诊断、缺少第三方 Python 包时的核心流程、混合帧率字幕与 125 秒同步。详见[验收记录](TESTING.md)。本轮没有使用私人实拍素材。
+- 尚未通过真实成片或目标设备验收。当前使用软件编码，未引入通用分离模型、自动模型下载或强制子代理。
 
 ## Phase 5 收尾 · 局部预设、偏好、经验与工具扩展
 
@@ -102,4 +108,4 @@
 
 ## 下一步
 
-按[路线](ROADMAP.md)一次推进 Phase 6，合并视听与全分辨率人像集成、专用模型和可选 Luna 协作、性能优化、真实成片回归、双平台验收和发布整理。Cloud 可独立完成的工作持续推进，Windows 和 M2 实机结果单独记录。
+继续[Phase 6 验收](ROADMAP.md)。获得本轮素材使用许可后复核真实人像动态、对白、音乐和完整混剪。Windows 11 和 M2 Mac 分别完成独立部署、硬件探测、内存和持续负载验证。核对实际差异并修复后再决定正式发布。

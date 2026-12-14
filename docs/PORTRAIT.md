@@ -2,6 +2,8 @@
 
 2026-12-13 · 4.5.1 为技术验证。4.5.2 已接入[逐帧分析](../references/faces.md)，4.5.3 支持[本地档案与参数校准](../references/profiles.md)。4.5.4 已接入[静态精修与多档对比](../references/retouch.md)。 4.5.5 支持[视频人像预览与回退](../references/video-retouch.md)。 4.5.6 支持[独立照片与批量导出](../references/photos.md)。
 
+Phase 6 支持[全分辨率 SDR 时间线接入](../references/video-retouch.md)，实拍动态一致性仍需验收。
+
 ## 选择与证据
 
 | 环节 | 采用的候选与理由 | 适用边界 |

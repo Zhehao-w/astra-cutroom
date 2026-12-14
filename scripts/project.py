@@ -133,9 +133,9 @@ def cache_dir(folder):
 def inspect(p, folder, key, options, checkpoint):
     path = source(p, key)
     tool = media.version("ffmpeg")
-    spec = {"source": key, "tool": tool, "recipe": 2, **options}
-    uid = hashlib.sha256(json.dumps(spec, sort_keys=True, allow_nan=False).encode()).hexdigest()
     audio = options["mode"] == "audio"
+    spec = {"source": key, "tool": tool, "recipe": 3 if audio else 2, **options}
+    uid = hashlib.sha256(json.dumps(spec, sort_keys=True, allow_nan=False).encode()).hexdigest()
     dest = cache_dir(folder) / (uid + (".wav" if audio else ".png"))
     task = p["tasks"].get(uid, {})
     if dest.is_symlink():
@@ -295,7 +295,7 @@ def transcribe(p, folder, key, model, language, start, end, checkpoint):
     if not binary:
         raise ValueError("whisper-cli unavailable, use transcript to import timed text")
     spec = dict(source=key, model=media.digest(model), engine=media.digest(Path(binary)),
-                language=language, mode="transcribe", start=start, end=end, recipe=1)
+                language=language, mode="transcribe", start=start, end=end, recipe=2)
     uid = hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()
     task = p["tasks"].get(uid, {})
     if task.get("status") == "done":

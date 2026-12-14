@@ -209,3 +209,57 @@ class Render(unittest.TestCase):
             self.write(dict(self.draft, clips=[dict(self.draft["clips"][0], **changes)]))
             self.cli("render",self.file,fails=True)
         self.assertFalse(self.cli("status")["renders"])
+
+    def test_portrait_binding(self):
+        import hashlib
+        self.approve()
+        movie = self.root/"portrait.mkv"
+        ff("-f","lavfi","-i","color=green:s=160x90:d=3:r=30","-c:v","ffv1",movie)
+        digest = hashlib.sha256(movie.read_bytes()).hexdigest()
+        binding = hashlib.sha256(json.dumps([self.keys["red"],digest],separators=(",",":")).encode()).hexdigest()
+        self.draft["clips"][0].update(portrait=binding,**{"in":.5})
+        self.write(self.draft)
+        self.cli("render",self.file,fails=True)
+        retry = self.cli("status")["workflow"]["retry_render"]
+        self.assertEqual(retry["portraits"],[binding])
+        result = self.cli("produce",retry["timeline"],"--portrait",self.root)
+        final = self.cli("produce",result["timeline"],"--portrait",self.root,"--final")
+        for r in [result,final]:
+            frame = decode(r["file"],"v")
+            self.assertGreater(frame[1],100)
+            self.assertGreater(frame[-1],220)
+            self.assertGreater(max(decode(r["file"],"a")),10)
+        self.draft["clips"][0]["asset"] = self.keys["blue"]
+        self.write(self.draft)
+        self.cli("render",self.file,"--portrait",self.root,fails=True)
+        movie.write_bytes(b"changed")
+        self.cli("produce",result["timeline"],"--portrait",self.root,fails=True)
+
+    def test_delayed_audio_and_long_rate(self):
+        from array import array
+        import sys
+        src = self.root/"原件"/"delay.mkv"
+        ff("-f","lavfi","-i","color=black:s=64x64:r=30:d=125",
+           "-itsoffset","0.4","-f","lavfi","-i",
+           "aevalsrc='0.4*sin(2*PI*500*t)*lt(mod(t,62),0.15)':s=48000:d=124.6",
+           "-vf","drawbox=enable='gte(t,0.4)*lt(mod(t-0.4,62),0.15)':c=white:t=fill",
+           "-c:v","ffv1","-c:a","pcm_s16le",src)
+        key = self.add_source(src.name)
+        evidence = self.cli("audio",key,"--end","1")
+        samples = array("h",decode(evidence["file"],"a"))
+        if sys.byteorder=="big":
+            samples.byteswap()
+        self.assertAlmostEqual(next(i for i,x in enumerate(samples) if abs(x)>2000)/48000,.4,delta=.003)
+        self.draft.update(width=64,height=64,fps="30000/1001",
+                          clips=[dict(id="long",asset=key,start=0,duration=125)])
+        movie = self.output("--final")
+        video = decode(movie,"v")[::64*64*3]
+        samples = array("h",decode(movie,"a"))
+        if sys.byteorder=="big":
+            samples.byteswap()
+        for t in (.4,62.4,124.4):
+            flash = next(i for i in range(int((t-.2)*30),int((t+.2)*30)) if video[i]>150)*1001/30000
+            beep = next(i for i in range(int((t-.4)*48000),int((t+.15)*48000))
+                        if abs(samples[i])>2000)/48000
+            self.assertAlmostEqual(beep,t,delta=.003)
+            self.assertAlmostEqual(beep,flash,delta=1001/30000)

@@ -2,10 +2,13 @@
 
 从仓库根目录运行。下文 Python 指当前可用的 Python 3.10+ 解释器。所有命令返回 UTF-8 JSON。路径有空格时加双引号。示例里的项目、素材、ID 和版本号按实际替换。
 
+首次部署、编码器实测与升级备份见[本地运行手册](release.md)。日常可跳过 --smoke。
+
 ## 收料与恢复
 
 ```text
 python scripts/cutroom.py doctor
+python scripts/cutroom.py doctor --smoke
 python scripts/cutroom.py -p "../工程" init "用候选素材做一支精华，先看方案"
 python scripts/cutroom.py -p "../工程" scan "../候选素材"
 python scripts/cutroom.py -p "../工程" status --verify

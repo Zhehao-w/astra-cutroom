@@ -180,3 +180,9 @@ class Intake(unittest.TestCase):
         self.cli("propose", f, fails=True)
         self.assertEqual(self.cli("status")["stage"], "analysis")
         self.cli("decide", "1", "approve", "没有方案", fails=True)
+
+    def test_doctor_smoke(self):
+        info = self.cli("doctor","--smoke")
+        self.assertEqual(info["smoke"]["libx264"]["status"],"ok")
+        for key in ("h264_nvenc","h264_videotoolbox"):
+            self.assertIn(info["smoke"][key]["status"],("ok","failed","unavailable"))

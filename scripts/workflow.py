@@ -232,6 +232,9 @@ def summary(p):
         if p["timelines"][digest]["revision"] != p["active"]:
             continue
         result["latest_render"] = key
+        if task["status"] != "done":
+            result["retry_render"] = dict(timeline=digest,mode=task["spec"]["mode"],
+                portraits=sorted({c["portrait"] for c in p["timelines"][digest]["clips"] if "portrait" in c}))
         result["next"] = "screen" if task["status"] == "done" else "retry render"
         check = p.get("screenings", {}).get(key)
         if check:

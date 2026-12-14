@@ -1,6 +1,6 @@
-"""Stream a selected-track SDR review without storing face meshes or mask sequences."""
+"""Stream a selected-track SDR preview or a full-size timeline master."""
 from collections import Counter, deque
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from fractions import Fraction
 import json
 import math
@@ -16,7 +16,7 @@ import media
 import portrait_privacy
 import profiles
 import retouch
-from timeline import require
+from timeline import fingerprint, require
 
 
 def stabilize(face, previous, time):
@@ -159,11 +159,13 @@ class Clock:
 
 
 @contextmanager
-def encoder(path, size, fps):
+def encoder(path, size, fps, master=False):
     args = ["ffmpeg","-nostdin","-v","error","-f","rawvideo","-pix_fmt","rgb24",
             "-s","%dx%d"%tuple(size),"-framerate",str(fps),"-i","pipe:0",
             "-vf","scale=out_color_matrix=bt709,format=yuv420p","-colorspace","bt709",
             "-c:v","libx264","-preset","veryfast","-crf","16","-n",str(path)]
+    if master:
+        args = args[:args.index("-vf")] + ["-c:v","ffv1","-pix_fmt","bgr0","-threads","2","-n",str(path)]
     with subprocess.Popen(args,stdin=subprocess.PIPE) as proc:
         try:
             yield proc.stdin
@@ -198,6 +200,15 @@ def check_frame(expected, row):
                 and face_analysis.overlap(old["box"],f["box"])>.9,"track assignment changed")
 
 
+def enlarge(faces,size,original):
+    w,h = size
+    ratio = np.array([w/original[0],h/original[1]],np.float32)
+    return [dict(face,points=face["points"]*ratio,
+                 box=np.rint(np.asarray(face["box"])*np.tile(ratio,2)).astype(int).tolist(),
+                 skin=cv2.resize(face["skin"],(w,h),interpolation=cv2.INTER_LINEAR))
+            for face in faces]
+
+
 def preview(a):
     source = a.source.resolve()
     index = json.loads((a.analysis/"summary.json").read_text(encoding="utf8"))
@@ -226,7 +237,21 @@ def preview(a):
         video = root/"silent.mp4"
         size = json.loads(refs.readline())["size"]
         refs.seek(0)
-        with encoder(video,size,fps) as pipe, (output/"review.jsonl").open("x",encoding="utf8") as report:
+        analysis_size = size
+        full = None
+        master = getattr(a,"master",False)
+        with ExitStack() as stack:
+            if master:
+                video = output/"portrait.mkv"
+                size = [stream["width"],stream["height"]]
+                if stream["rotation"]%180:
+                    size.reverse()
+                require(all(x%2==0 for x in size),"master needs even dimensions")
+                if size!=analysis_size:
+                    full = face_analysis.frames(source,max(size))
+                    stack.callback(full.close)
+            pipe = stack.enter_context(encoder(video,size,rate if rate!="0/0" else fps,master))
+            report = stack.enter_context((output/"review.jsonl").open("x",encoding="utf8"))
             clock = Clock(pipe,fps)
 
             def emit(info,frame):
@@ -237,6 +262,10 @@ def preview(a):
 
             def render(row,frame,faces):
                 check_frame(json.loads(refs.readline()),row)
+                if full is not None:
+                    t,frame = next(full,(None,None))
+                    require(t==row["time"] and list(frame.shape[1::-1])==size,"master frame mismatch")
+                    faces = enlarge(faces,size,row["size"])
                 result,states = seq.apply(row,frame,faces)
                 info = dict(frame=row["frame"],time=row["time"],cut=row["cut"],states=states,fade=[])
                 pending.push(info,frame,result,seq.regions)
@@ -244,15 +273,23 @@ def preview(a):
             result = face_analysis.analyze(source,a.models,root/"run",index["limit"],on_frame=render)
             require(not refs.readline() and result["frames"]==index["frames"] and
                     result["sha256"]==index["sha256"],"source or analysis changed")
+            if full is not None:
+                require(next(full,None) is None,"extra master frames")
             pending.flush()
             length = float(stream.get("duration",clock.last-clock.start+1/fps))
             require(length>clock.last-clock.start and math.isfinite(length),"invalid video duration")
             clock.until(round(length*fps)/fps)
         duration = clock.count/fps
-        mux(video,source,output/"preview.mp4",meta,duration)
-        require(media.digest(source)==index["sha256"],"source changed during mux")
+        if not master:
+            mux(video,source,output/"preview.mp4",meta,duration)
+        require(media.digest(source)==index["sha256"],"source changed during processing")
         summary = dict(source_frames=result["frames"],preview_frames=clock.count,
                        fps=fps,seconds=duration,size=size,counts=seq.counts,controls=controls)
+        if master:
+            require(clock.count>0,"empty portrait master")
+            summary["inactive_tracks"] = [k for k,c in seq.counts.items() if not (c["applied"] or c["ramp"])]
+            summary.update(portrait=fingerprint([index["sha256"],media.digest(video)]),
+                           bytes=video.stat().st_size,source=index["sha256"])
         (output/"summary.json").write_text(json.dumps(summary),encoding="utf8")
         output.rename(dest)
         return summary
