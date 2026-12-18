@@ -20,6 +20,16 @@ python scripts/cutroom.py -p "../工程" status --verify
 
 status --verify 复核原件，needs_rescan 为真则重新扫描，resume_scan 指示中断的目录。retry 中的任务按源 ID 和参数重跑。失败信息与旧提案保存在工程记录中。抽帧和音频缓存按内容、参数、配方和工具版本校验。
 
+### iPhone 实况照片
+
+只剪动态部分时，把需要的 MOV 复制到本次候选目录，照片原件照常留在图库。无需逐张“存储为视频”。先用一张已知的实况照片试传，确认收到的视频能播放，再批量处理。
+
+- **Mac + iCloud**　在“照片”中选中素材，使用“文件 → 导出 → 导出未修改的原片”。[Apple 说明](https://support.apple.com/zh-cn/guide/photos/pht6e157c5f/mac)中实况照片会导出为静态图和视频两个文件。可先导出到独立目录，再挑出 MOV。
+- **Windows + LocalSend**　在 iPhone“照片”里批量选择，使用[导出未修改的原片](https://support.apple.com/zh-cn/111762)保存到“文件”。确认有 MOV 后，在 LocalSend 里按文件发送这些视频。直接从相册分享时，先检查接收端是否保留动态部分。
+- **Windows + USB**　先确认所需原片已下载到手机。用数据线连接、解锁并允许访问。若资源管理器可见照片目录，复制所需 MOV 到本地。设备无法识别时参考 [Apple 的 Windows 导入步骤](https://support.apple.com/zh-cn/120267)。
+
+scan 会读取候选目录内所有支持的文件。若同时放入 HEIC 和 MOV，两者独立处理。单独的静态图无法还原实拍动作，只有照片时先检查导出结果。若只补传了部分片段，合入原候选目录再扫描，避免替换掉其他素材。
+
 ## 看素材
 
 ```text

@@ -2,6 +2,11 @@
 
 **Phase 6 集成候选版。** 入口见 [SKILL.md](../SKILL.md)、[时间线手册](../references/timeline.md) 和 [调色手册](../references/grading.md)。Phase 1 基线 5895505，Phase 2 基线 9f23226，Phase 2.5 基线 15ae5b2。每阶段交付遵循 D17。
 
+## Phase 7 · 短镜头选材指引
+
+- 按 D38 更新 [导入指南](../references/commands.md#iphone-实况照片)、Skill 和[创作手册](../references/editorial.md)，补充短镜头取舍、声音衔接和笑点审阅。沿用 Phase 6 候选版脚本。
+- Cloud 临时工程仅含两段 1.2 秒、30 fps 合成 MOV，一段 AAC、一段无声。扫描、抽帧、取声和模拟确认后分别截取 0.5 秒，预览和正式输出均为 30 帧，无计划告警。未使用私人原件。真实 iPhone 导出、LocalSend 传输和创作效果待验。
+
 ## Phase 6 · 发布前稳定性优化
 
 - 基线 0529aa9。修复轨道起点与片尾选区、字幕裁边、局部修订跨镜遗漏、历史版本误交付、私有人像依赖漏报和深层锚点递归。同步更新 Skill、时间线与审片手册。保留候选版状态。

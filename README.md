@@ -32,6 +32,10 @@
 
 按[视听手册](references/effects.md)使用运动关键帧、跟踪调色、图层蒙版、固定背景抠像、防抖、降噪、对白增强、配乐避让和多机位音频对齐。跟踪和同步给出可检查的候选。通用主体分割和高质量音源分离尚未验收。
 
+## iPhone 实况照片
+
+只想剪动态部分时，直接将导出的 MOV 放进候选目录，无需配套照片或逐张转视频。见 [Mac、Windows 和 LocalSend 导入说明](references/commands.md#iphone-实况照片)。
+
 ## 运行前期流程
 
 需要 Python 3.10+、FFmpeg 和 ffprobe。渲染基线在 FFmpeg 7.1.5 验证，使用 libx264，审片使用 blackdetect、silencedetect、volumedetect，可选用 freezedetect 检查近静止区间，文字需要 drawtext 和对应字体，HDR 输入需要 zscale、tonemap。新调色路径按需使用 lut3d、blend、gblur、noise，样帧分析使用 histogram、waveform、vectorscope。基础剪辑与渲染无需第三方 Python 包。自动分析命令 track、sync 可选用 NumPy。让 Codex 读取 [SKILL.md](SKILL.md)，提供工程与候选目录，要求先给方案。也可在仓库根目录手动检查：
