@@ -2,6 +2,11 @@
 
 **Phase 6 集成候选版。** 入口见 [SKILL.md](../SKILL.md)、[时间线手册](../references/timeline.md) 和 [调色手册](../references/grading.md)。Phase 1 基线 5895505，Phase 2 基线 9f23226，Phase 2.5 基线 15ae5b2。每阶段交付遵循 D17。
 
+## Phase 7 · Luna 分工
+
+- 主 Skill 接入[主动委派规则](../references/luna.md)。Astra 决定何时并行、选择档位、核对结果。保留现有本地 CLI。
+- 已用 Codex 原生子代理验证两批独立合成数据，见[测试记录](TESTING.md)。未委派视听或创作任务。
+
 ## Phase 7 · 短镜头选材指引
 
 - 按 D38 更新 [导入指南](../references/commands.md#iphone-实况照片)、Skill 和[创作手册](../references/editorial.md)，补充短镜头取舍、声音衔接和笑点审阅。沿用 Phase 6 候选版脚本。
