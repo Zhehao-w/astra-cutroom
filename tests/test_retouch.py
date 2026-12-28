@@ -46,6 +46,14 @@ class Retouch(unittest.TestCase):
         self.assertFalse(change[self.faces[0]["skin"]==0].any())
         self.assertTrue(np.array_equal(self.base,original))
 
+    def test_per_person_skin_highlights(self):
+        original = np.full_like(self.base,235)
+        people = {"1":{"shine":.8},"2":{"controls":{"light":0}}}
+        out = r.process(original,self.faces,{1,2},{"light":.1},people)
+        self.assertLess(out[80,80,0],235)
+        self.assertTrue(np.array_equal(out[:,160:],original[:,160:]))
+        self.assertTrue(np.array_equal(out[60,80],original[60,80]))
+
     def test_geometry_and_isolation(self):
         for key in ("eyes","nose","jaw"):
             plus,minus = [r.process(self.base,self.faces,{2},{key:v}) for v in (1,-1)]

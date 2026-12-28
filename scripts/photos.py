@@ -17,7 +17,7 @@ import project
 from timeline import fields, fingerprint, require
 
 SRGB = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB"))
-OPTIONS = "grade controls crop format quality sdr"
+OPTIONS = "grade controls crop format quality sdr edit"
 FORMATS = {"png":"PNG","jpg":"JPEG","heic":"HEIF"}
 
 
@@ -64,7 +64,7 @@ def color_table(serialized):
     return ImageFilter.Color3DLUT.generate(33,point)
 
 
-def portrait(path, image, chosen, controls, models, limit, boxes):
+def portrait(path, image, chosen, controls, models, limit, boxes, people):
     import cv2
     import numpy as np
     import face_analysis
@@ -82,7 +82,7 @@ def portrait(path, image, chosen, controls, models, limit, boxes):
             item["box"] = [round(n*k) for n,k in zip(item["box"],(sx,sy,sx,sy))]
             if item["track"] in chosen:
                 item["skin"] = cv2.resize(item["skin"],image.size,interpolation=cv2.INTER_LINEAR)
-        result.append(retouch.process(np.asarray(image),items,chosen,controls))
+        result.append(retouch.process(np.asarray(image),items,chosen,controls,people))
 
     result = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -94,7 +94,7 @@ def portrait(path, image, chosen, controls, models, limit, boxes):
 
 
 def settings(defaults, item):
-    fields(item,OPTIONS+" id source faces sha256 size boxes")
+    fields(item,OPTIONS+" id source faces sha256 size boxes people")
     config = dict(format="png",quality=95,sdr=False)
     config.update(defaults)
     config.update(item)
@@ -103,15 +103,27 @@ def settings(defaults, item):
         require(isinstance(base,dict) and isinstance(over,dict),"expected parameter object")
         config[key] = {**base,**over}
     config["controls"] = profiles.controls(config["controls"])
+    advanced = "edit" in config
+    if advanced:
+        fields(config["edit"],"protect neutral reference match cube detail layers geometry review")
     fields(config["grade"],"exposure temperature tint shadows highlights gamma contrast saturation "
-          "vibrance fade skin curves hsl gains lift mix")
-    grade.normalize(config["grade"])
+          "vibrance fade skin curves hsl gains lift mix"+(" blacks whites split" if advanced else ""))
+    if not advanced:
+        grade.normalize(config["grade"])
     require(config["format"] in FORMATS,"choose png, jpg or heic")
     require(type(config["quality"]) is int and 1<=config["quality"]<=100,"invalid quality")
     require(type(config["sdr"]) is bool,"sdr must be boolean")
     faces = config.get("faces",[])
     require(isinstance(faces,list) and all(type(k) is int and k>0 for k in faces)
             and len(faces)==len(set(faces)),"choose distinct positive face IDs")
+    people = config.get("people",{})
+    require(isinstance(people,dict) and set(people)<=set(map(str,faces)),
+            "people must refer to selected faces")
+    for person in people.values():
+        fields(person,"controls shine")
+        profiles.controls(person.get("controls",{}))
+        require(type(person.get("shine",0)) in (int,float) and 0<=person.get("shine",0)<=1,
+                "invalid shine")
     if faces:
         require(config.get("sha256") and type(config.get("size")) is int and
                 320<=config["size"]<=2160,"provide faces analysis sha256 and size")
@@ -119,28 +131,49 @@ def settings(defaults, item):
         require(isinstance(boxes,dict) and set(boxes)==set(map(str,faces)) and
                 all(isinstance(b,list) and len(b)==4 and all(type(v) is int for v in b)
                     for b in boxes.values()),"copy selected boxes from retouch")
-        require(any(config["controls"].values()),"missing face controls")
+        require(any(config["controls"].values()) or any(
+            p.get("shine") or any(p.get("controls",{}).values()) for p in people.values()),
+            "missing face controls")
     return config
 
 
-def export(path, out, config, models):
+def export(path, out, config, models, base):
     image,alpha,info = decode(path,config["sdr"])
+    original = image
     fmt = config["format"]
     require(alpha is None or fmt=="png","use PNG to preserve transparency")
     faces = config.get("faces",[])
     if faces:
         require(models is not None,"selected faces require --models")
-        image = portrait(path,image,set(faces),config["controls"],models,config["size"],config["boxes"])
-    if config["grade"]:
-        image = image.filter(color_table(json.dumps(config["grade"],sort_keys=True)))
-    if alpha is not None:
-        image.putalpha(alpha)
-    crop = config.get("crop")
-    if crop is not None:
-        require(isinstance(crop,list) and len(crop)==4 and all(type(n) is int for n in crop)
-                and 0<=crop[0]<crop[2]<=image.width and 0<=crop[1]<crop[3]<=image.height,
-                "crop must be [left,top,right,bottom] inside oriented image")
-        image = image.crop(crop)
+        image = portrait(path,image,set(faces),config["controls"],models,config["size"],config["boxes"],
+                         config.get("people"))
+    if "edit" in config:
+        import cv2
+        import photo_edit
+        edit = config["edit"]
+        try:
+            image = photo_edit.develop(image,edit,config["grade"],base,decode,info,original)
+            if alpha is not None:
+                image.putalpha(alpha)
+            image = photo_edit.frame(image,edit,config.get("crop"))
+            if "review" in edit:
+                if alpha is not None:
+                    original.putalpha(alpha)
+                before = photo_edit.frame(original,edit,config.get("crop"))
+                photo_edit.review(before,image,edit,out.parent,info)
+        except cv2.error as exc:
+            raise ValueError(f"photo processing failed: {exc}") from exc
+    else:
+        if config["grade"]:
+            image = image.filter(color_table(json.dumps(config["grade"],sort_keys=True)))
+        if alpha is not None:
+            image.putalpha(alpha)
+        crop = config.get("crop")
+        if crop is not None:
+            require(isinstance(crop,list) and len(crop)==4 and all(type(n) is int for n in crop)
+                    and 0<=crop[0]<crop[2]<=image.width and 0<=crop[1]<crop[3]<=image.height,
+                    "crop must be [left,top,right,bottom] inside oriented image")
+            image = image.crop(crop)
     options = dict(icc_profile=SRGB.tobytes())
     if fmt!="png":
         options["quality"] = config["quality"]
@@ -158,13 +191,38 @@ def export(path, out, config, models):
     return dict(info,output_size=list(image.size),color="sRGB",faces=faces)
 
 
+def assets(base, edit):
+    # Include file contents in the recipe key, even when the path stays the same.
+    result = {}
+    def visit(obj):
+        if isinstance(obj,list):
+            for child in obj:
+                visit(child)
+        if isinstance(obj,dict):
+            for key,child in obj.items():
+                if key in ("png","reference","cube"):
+                    require(isinstance(child,str) and child,"expected a file path")
+                    result[child] = media.digest(base/child)
+                else:
+                    visit(child)
+    visit(edit)
+    return result
+
+
+def companions(folder, name):
+    return {p.name:media.digest(p) for p in folder.glob("*.png")
+            if p.name!=name and p.is_file() and not p.is_symlink()}
+
+
 def one(item, defaults, base, directory, models):
     config = settings(defaults,item)
     require(isinstance(config["source"],str) and config["source"],"expected a source path")
     path = (base/config["source"]).resolve(strict=True)
     digest = media.digest(path)
     require(config.get("sha256",digest)==digest,"source changed, check face selection again")
-    key = fingerprint(["photo-v1",digest,config])
+    inputs = assets(base,config.get("edit"))
+    advanced = "edit" in config or "people" in config
+    key = fingerprint(["photo-v2",digest,config,inputs] if advanced else ["photo-v1",digest,config])
     prefix = "photo-"+key+"-"
     name = "image."+config["format"]
     for folder in directory.glob(prefix+"*"):
@@ -176,7 +234,8 @@ def one(item, defaults, base, directory, models):
         try:
             record = project.read(receipt)
             if (isinstance(record,dict) and record.get("key")==key and
-                    record.get("output_sha256")==media.digest(file)):
+                    record.get("output_sha256")==media.digest(file) and
+                    (not advanced or record.get("companions")==companions(folder,name))):
                 return dict(status="reused",file=str(file))
         except (ValueError,OSError):
             continue
@@ -185,7 +244,10 @@ def one(item, defaults, base, directory, models):
         ready = Path(tmp)/"ready"
         ready.mkdir(mode=0o700)
         portrait_privacy.mark(ready)
-        details = export(path,ready/name,config,models)
+        details = export(path,ready/name,config,models,base)
+        if advanced:
+            require(inputs==assets(base,config.get("edit")),"edit file changed during export")
+            details["companions"] = companions(ready,name)
         require(media.digest(path)==digest,"source changed during export")
         record = dict(key=key,source_sha256=digest,output_sha256=media.digest(ready/name),**details)
         (ready/"receipt.json").write_text(json.dumps(record,indent=2),encoding="utf8")

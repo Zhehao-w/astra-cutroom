@@ -2,6 +2,10 @@
 
 **Phase 6 集成候选版。** 入口见 [SKILL.md](../SKILL.md)、[时间线手册](../references/timeline.md) 和 [调色手册](../references/grading.md)。Phase 1 基线 5895505，Phase 2 基线 9f23226，Phase 2.5 基线 15ae5b2。每阶段交付遵循 D17。
 
+## Phase 7.1 · 独立照片精修
+
+[照片手册](../references/photos.md) 已接入新配方、局部处理、构图、分人美颜、同源对比和外部文件指纹。Cloud 照片与人像专项 37 项通过，含实际 photos 命令和额外 12 MP 合成图，见[测试记录](TESTING.md)。未用私人素材，真实照片及双平台验收待做。
+
 ## Phase 7 · Luna 分工
 
 - 主 Skill 接入[主动委派规则](../references/luna.md)。Astra 决定何时并行、选择档位、核对结果。保留现有本地 CLI。

@@ -163,7 +163,7 @@ def store_cube(folder, data):
     return {"lut": name, "file": str(path)}
 
 
-def import_cube(folder, path):
+def read_cube(path):
     require(path.stat().st_size <= 32*1024**2, "LUT exceeds 32 MiB")
     size, rows = None, []
     for line in path.read_text(encoding="utf-8-sig").splitlines():
@@ -184,6 +184,11 @@ def import_cube(folder, path):
         require(all(math.isfinite(x) and -16 <= x <= 16 for x in cols), "invalid cube values")
         rows.append(" ".join(map(str, cols)))
     require(size and len(rows) == size**3, "incomplete cube")
+    return size, rows
+
+
+def import_cube(folder, path):
+    size, rows = read_cube(path)
     return store_cube(folder, (f"LUT_3D_SIZE {size}\n"+"\n".join(rows)+"\n").encode())
 
 

@@ -220,3 +220,9 @@ Cloud Linux 的 tests/test_craft.py 用合成信号测试低通衰减、低频�
 ### T14 · Luna 委派
 
 当前 Cloud 模型目录提供 gpt-6-luna 与旧版 gpt-5.6-luna。以当时最新可用的 gpt-6-luna 和独立上下文发出两批合成任务。high 对三行字幕仅替换两处句末问号，保留 ID、字词及毫秒时间。max 对四行时间表准确指出 B2 零时长和 B4 重叠。Astra 对照输入核验。两个任务独立发出，未测并发提速。没有传入真实素材或工程。该测试验证原生委派及返回结果，未覆盖未来模型更替或全部宿主环境。
+
+## Phase 7.1 照片精修
+
+Cloud Linux 上以 scripts 和 tests 为 Python 搜索路径，运行 python -m unittest test_photo_edit test_retouch test_photos test_faces test_profiles，37 项通过。另跑 test_photos、test_retouch 和 test_grade 组合验证旧色表与 LUT。实际 photos 子进程覆盖中灰加一档（旧版 184，新版 176）、取样匹配、细节和小范围修复、蒙版外不变、透视旋转及输入指纹。双人保护与亮部用合成脸框和蒙版验证。
+
+额外使用 4032 × 3024 合成渐变 PNG，经曝光、双通道降噪、锐化、局部提亮、2° 旋转、0.02 径向系数及 4:3 裁切，输出 3787 × 2840 和两张对比图。全套回归并行期间单次耗时 14.62 秒，子进程峰值 RSS 约 447 MiB。仅为 Cloud 冒烟测试，不能推断 Windows、M2 或真实人像速度与观感。

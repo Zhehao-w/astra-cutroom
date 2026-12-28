@@ -37,10 +37,10 @@ def pose(pts):
     return width,xaxis,yaxis
 
 
-def render_patch(rgb, pts, mask, values):
+def render_patch(rgb, pts, mask, values, shine=0):
     knobs = dict.fromkeys(profiles.CONTROLS,0.)
     knobs.update(profiles.controls(values))
-    if not any(knobs.values()):
+    if not any(knobs.values()) and not shine:
         return rgb.copy()
     width,xaxis,yaxis = pose(pts)
     h,w = mask.shape
@@ -75,6 +75,9 @@ def render_patch(rgb, pts, mask, values):
         add(skin*spot*knobs["blemish"]*.8,diff)
 
     lum = base.mean(axis=2)
+    if shine:
+        # Compress the bright end of skin without blurring pores or whitening eyes.
+        add(skin*shine*np.clip((lum-165)/90,0,1)**2,[-32,-32,-32])
     add(skin*(1-((lum-128)/128)**2)*knobs["light"],[40,38,37])
     add(skin*knobs["warmth"],[15,2,-13])
     dx = np.zeros_like(xx)
@@ -119,7 +122,7 @@ def render_patch(rgb, pts, mask, values):
     return np.clip(result.round(),0,255).astype(np.uint8)
 
 
-def process(original, faces, chosen, values):
+def process(original, faces, chosen, values, people=None):
     output = original.copy()
     require(chosen and chosen <= {f["track"] for f in faces}, "missing selected face")
     for item in faces:
@@ -131,7 +134,9 @@ def process(original, faces, chosen, values):
         x,y = max(0,l-margin),max(0,t-margin)
         sl = np.s_[y:b+margin,x:r+margin]
         pts = np.asarray(item["points"],np.float32)-np.array([x,y],np.float32)
-        patch = render_patch(original[sl],pts,item["skin"][sl],values)
+        overrides = (people or {}).get(str(item["track"]),{})
+        controls = {**values,**overrides.get("controls",{})}
+        patch = render_patch(original[sl],pts,item["skin"][sl],controls,overrides.get("shine",0))
         for other in faces:
             if other is item:
                 continue
