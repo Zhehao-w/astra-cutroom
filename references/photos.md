@@ -1,6 +1,6 @@
 # 独立照片与批量导出
 
-无需初始化视频工程。一个清单可放一张或多张照片。先按用户需求确认风格、选人、画幅和输出格式。使用原片作为输入。普通调色和裁切需要 Pillow，HEIC/HEIF 另需 pillow-heif，启用 edit 需 NumPy 和 OpenCV，只有选中人物才需要人像模型。
+无需初始化视频工程。一个清单可放一张或多张照片。先按用户需求确认风格、选人、画幅和输出格式。使用原片作为输入。显式选区替换、导入生成结果和扩展画面见[局部合成手册](photo-patches.md)。普通调色和裁切需要 Pillow，HEIC/HEIF 另需 pillow-heif，启用 edit 需 NumPy 和 OpenCV，只有选中人物才需要人像模型。
 
 ```sh
 python scripts/cutroom.py photos plan.json NEW_OUTPUT

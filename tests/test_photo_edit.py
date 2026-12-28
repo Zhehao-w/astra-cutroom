@@ -110,3 +110,77 @@ class PhotoEdit(unittest.TestCase):
             self.assertEqual(out.width,out.height)
             self.assertGreater(out.width,32)
             self.assertGreater(np.asarray(out).min(),0)
+
+    def test_patch_roundtrip_and_binding(self):
+        source = self.src.read_bytes()
+        spec = dict(mode="prepare",mask=dict(box=[20,12,45,35],feather=3),
+                    protect=dict(box=[25,15,29,19]),padding=10)
+        item = dict(edit=dict(geometry=dict(flip="horizontal"),review=[]),patch=spec)
+        prep, = self.cli(item)
+        self.assertEqual(prep["patch"]["box"],[10,2,55,45])
+        folder = Path(prep["file"]).parent
+        for name in ("input.png","mask.png","selection.png","review-0.png"):
+            self.assertTrue((folder/name).is_file())
+        with Image.open(folder/"input.png") as im:
+            self.assertEqual(im.size,(45,43))
+            self.assertFalse(im.getexif())
+        reused, = self.cli(item)
+        self.assertEqual(reused["patch"],prep["patch"])
+        self.assertEqual(reused["status"],"reused")
+        binding = prep["patch"]["binding"]
+        candidate = self.root/"generated.png"
+        Image.new("RGB",(45,43),(255,0,0)).save(candidate)
+        apply = dict(spec,mode="apply",candidate=candidate.name,binding=binding)
+        job = dict(item,patch=apply)
+        output, = self.cli(job)
+        with Image.open(output["file"]) as im:
+            pixels = np.array(im)
+        with Image.open(folder/"mask.png") as im:
+            mask = np.zeros(self.img.shape[:2],np.uint8)
+            mask[2:45,10:55] = np.asarray(im)
+        self.assertEqual(mask[16,26],0)
+        self.assertTrue(np.array_equal(pixels[mask==0],self.img[:,::-1][mask==0]))
+        self.assertTrue((pixels[mask==255]==[255,0,0]).all())
+        self.assertTrue((pixels[mask==85,0]<255).all())
+        self.assertTrue((Path(output["file"]).parent/"patch-review.png").is_file())
+        self.assertEqual(self.src.read_bytes(),source)
+        Image.new("RGB",(45,43),(0,195,0)).save(candidate)
+        changed, = self.cli(job)
+        self.assertNotEqual(output["file"],changed["file"])
+        self.assertNotEqual(output["patch"]["candidate_sha256"],changed["patch"]["candidate_sha256"])
+        stale,wrong,lossy,empty = self.cli(dict(job,grade=dict(exposure=.2)),
+            dict(job,patch=dict(apply,padding=8)),dict(job,format="jpg"),
+            dict(job,patch=dict(spec,mask=dict(box=[0,0,110,70]),protect=dict(box=[0,0,110,70]))),
+            failed=4)
+        for result in (stale,wrong):
+            self.assertIn("binding",result["error"])
+        self.assertIn("PNG",lossy["error"])
+        self.assertIn("partial",empty["error"])
+
+    def test_patch_expand_and_align(self):
+        prep = dict(mode="prepare",expand=[7,3,4,6])
+        result, = self.cli(dict(patch=prep))
+        spec = dict(prep,mode="apply",binding=result["patch"]["binding"],candidate="patch.png")
+        Image.new("RGB",(242,158),(11,22,33)).save(self.root/"patch.png")
+        bad,ok,offset = self.cli(dict(patch=spec),dict(patch=dict(spec,resize=True)),
+                               dict(patch=dict(spec,resize=True,offset=[1,1])),failed=2)
+        self.assertIn("context size",bad["error"])
+        self.assertIn("uncovered",offset["error"])
+        with Image.open(ok["file"]) as im:
+            self.assertEqual(im.size,(121,79))
+            self.assertTrue(np.array_equal(np.array(im)[3:73,7:117],self.img))
+            self.assertEqual(im.getpixel((0,0)),(11,22,33))
+
+    def test_patch_color_ring_and_reject_implicit(self):
+        Image.new("RGB",(110,70),(140,120,100)).save(self.src)
+        Image.new("RGB",(110,70),(110,100,90)).save(self.root/"patch.png")
+        prep = dict(mode="prepare",mask=dict(box=[20,25,50,50]))
+        result, = self.cli(dict(patch=prep))
+        spec = dict(prep,mode="apply",binding=result["patch"]["binding"],candidate="patch.png",
+                    offset=[1,-1],match=.5,opacity=.8)
+        good,_,_,_,_ = self.cli(dict(patch=spec),dict(patch=dict(prep,candidate="patch.png")),
+                  dict(patch=dict(spec,binding=None)),dict(patch=dict(prep,mask=dict(box=[0,0,110,70]))),
+                  dict(patch=dict(prep,expand=[1,1,1,1])),failed=4)
+        with Image.open(good["file"]) as im:
+            self.assertEqual(im.getpixel((30,30)),(128,112,96))
+            self.assertEqual(im.getpixel((0,0)),(140,120,100))

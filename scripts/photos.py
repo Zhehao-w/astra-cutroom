@@ -7,7 +7,7 @@ import re
 import tempfile
 import uuid
 
-from PIL import Image, ImageCms, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageCms, ImageFilter, ImageOps
 
 import grade
 import media
@@ -94,7 +94,7 @@ def portrait(path, image, chosen, controls, models, limit, boxes, people):
 
 
 def settings(defaults, item):
-    fields(item,OPTIONS+" id source faces sha256 size boxes people")
+    fields(item,OPTIONS+" id source faces sha256 size boxes people patch")
     config = dict(format="png",quality=95,sdr=False)
     config.update(defaults)
     config.update(item)
@@ -137,7 +137,7 @@ def settings(defaults, item):
     return config
 
 
-def export(path, out, config, models, base):
+def export(path, out, config, models, base, digest):
     image,alpha,info = decode(path,config["sdr"])
     original = image
     fmt = config["format"]
@@ -174,6 +174,14 @@ def export(path, out, config, models, base):
                     and 0<=crop[0]<crop[2]<=image.width and 0<=crop[1]<crop[3]<=image.height,
                     "crop must be [left,top,right,bottom] inside oriented image")
             image = image.crop(crop)
+    if "patch" in config:
+        require(fmt=="png","use lossless PNG for patch output")
+        import cv2
+        import photo_patch
+        try:
+            image = photo_patch.run(image,config["patch"],base,out.parent,digest,decode,info)
+        except cv2.error as exc:
+            raise ValueError(f"patch processing failed: {exc}") from exc
     options = dict(icc_profile=SRGB.tobytes())
     if fmt!="png":
         options["quality"] = config["quality"]
@@ -186,12 +194,14 @@ def export(path, out, config, models, base):
     image.save(out,format=FORMATS[fmt],**options)
     with Image.open(out) as check:
         check.load()
+        if "patch" in config:
+            require(not ImageChops.difference(image,check).getbbox(),"patch PNG pixel verification failed")
         require(check.size==image.size and check.info.get("icc_profile")==options["icc_profile"]
                 and not check.getexif() and not check.info.get("xmp"),"export verification failed")
     return dict(info,output_size=list(image.size),color="sRGB",faces=faces)
 
 
-def assets(base, edit):
+def assets(base, config):
     # Include file contents in the recipe key, even when the path stays the same.
     result = {}
     def visit(obj):
@@ -200,18 +210,21 @@ def assets(base, edit):
                 visit(child)
         if isinstance(obj,dict):
             for key,child in obj.items():
-                if key in ("png","reference","cube"):
+                if key in ("png","reference","cube","candidate"):
                     require(isinstance(child,str) and child,"expected a file path")
                     result[child] = media.digest(base/child)
                 else:
                     visit(child)
-    visit(edit)
+    visit(config.get("edit"))
+    visit(config.get("patch"))
     return result
 
 
-def companions(folder, name):
+def companions(folder):
+    managed = {"mask.png","input.png","selection.png","patch-review.png"}
     return {p.name:media.digest(p) for p in folder.glob("*.png")
-            if p.name!=name and p.is_file() and not p.is_symlink()}
+            if (p.name in managed or p.name.startswith("review-")) and
+            p.is_file() and not p.is_symlink()}
 
 
 def one(item, defaults, base, directory, models):
@@ -220,8 +233,8 @@ def one(item, defaults, base, directory, models):
     path = (base/config["source"]).resolve(strict=True)
     digest = media.digest(path)
     require(config.get("sha256",digest)==digest,"source changed, check face selection again")
-    inputs = assets(base,config.get("edit"))
-    advanced = "edit" in config or "people" in config
+    inputs = assets(base,config)
+    advanced = "edit" in config or "people" in config or "patch" in config
     key = fingerprint(["photo-v2",digest,config,inputs] if advanced else ["photo-v1",digest,config])
     prefix = "photo-"+key+"-"
     name = "image."+config["format"]
@@ -235,19 +248,22 @@ def one(item, defaults, base, directory, models):
             record = project.read(receipt)
             if (isinstance(record,dict) and record.get("key")==key and
                     record.get("output_sha256")==media.digest(file) and
-                    (not advanced or record.get("companions")==companions(folder,name))):
-                return dict(status="reused",file=str(file))
-        except (ValueError,OSError):
+                    (not advanced or record.get("companions")==companions(folder))):
+                reused = dict(status="reused",file=str(file))
+                if "patch" in config:
+                    reused["patch"] = record["patch"]
+                return reused
+        except (ValueError,OSError,KeyError):
             continue
     target = directory/(prefix+uuid.uuid4().hex[:12])
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
         ready = Path(tmp)/"ready"
         ready.mkdir(mode=0o700)
         portrait_privacy.mark(ready)
-        details = export(path,ready/name,config,models,base)
+        details = export(path,ready/name,config,models,base,digest)
         if advanced:
-            require(inputs==assets(base,config.get("edit")),"edit file changed during export")
-            details["companions"] = companions(ready,name)
+            require(inputs==assets(base,config),"edit file changed during export")
+            details["companions"] = companions(ready)
         require(media.digest(path)==digest,"source changed during export")
         record = dict(key=key,source_sha256=digest,output_sha256=media.digest(ready/name),**details)
         (ready/"receipt.json").write_text(json.dumps(record,indent=2),encoding="utf8")

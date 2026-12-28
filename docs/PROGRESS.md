@@ -2,6 +2,10 @@
 
 **Phase 6 集成候选版。** 入口见 [SKILL.md](../SKILL.md)、[时间线手册](../references/timeline.md) 和 [调色手册](../references/grading.md)。Phase 1 基线 5895505，Phase 2 基线 9f23226，Phase 2.5 基线 15ae5b2。每阶段交付遵循 D17。
 
+## Phase 7.2 · 局部生成与合成
+
+已接入[局部合成手册](../references/photo-patches.md)和 photos 的 patch 准备、候选导入、受保护合成及扩图。专项验证含按文档直接运行 CLI、PNG 回读和现有模型离线检查。实际图像工具生成质量、私人实拍、Windows 11 和 M2 仍待验。无内置生成服务，未发布正式版。
+
 ## Phase 7.1 · 独立照片精修
 
 [照片手册](../references/photos.md) 已接入新配方、局部处理、构图、分人美颜、同源对比和外部文件指纹。Cloud 照片与人像专项 37 项通过，含实际 photos 命令和额外 12 MP 合成图，见[测试记录](TESTING.md)。未用私人素材，真实照片及双平台验收待做。

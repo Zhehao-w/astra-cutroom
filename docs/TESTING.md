@@ -226,3 +226,10 @@ Cloud Linux 的 tests/test_craft.py 用合成信号测试低通衰减、低频�
 Cloud Linux 上以 scripts 和 tests 为 Python 搜索路径，运行 python -m unittest test_photo_edit test_retouch test_photos test_faces test_profiles，37 项通过。另跑 test_photos、test_retouch 和 test_grade 组合验证旧色表与 LUT。实际 photos 子进程覆盖中灰加一档（旧版 184，新版 176）、取样匹配、细节和小范围修复、蒙版外不变、透视旋转及输入指纹。双人保护与亮部用合成脸框和蒙版验证。
 
 额外使用 4032 × 3024 合成渐变 PNG，经曝光、双通道降噪、锐化、局部提亮、2° 旋转、0.02 径向系数及 4:3 裁切，输出 3787 × 2840 和两张对比图。全套回归并行期间单次耗时 14.62 秒，子进程峰值 RSS 约 447 MiB。仅为 Cloud 冒烟测试，不能推断 Windows、M2 或真实人像速度与观感。
+
+## Phase 7.2 选区合成
+
+- Cloud Linux 的照片、人像、档案和隐私专项 47 项通过。命令为 python -m unittest test_photo_edit test_retouch test_photos test_faces test_profiles test_portrait test_portrait_privacy，搜索路径同 7.1。portrait-doctor 启用已有模型和 --smoke，通过 JPEG、PNG、HEIF、关键点、分割、匹配与照片视频读写检测。
+- 从[局部合成手册](../references/photo-patches.md)读取 JSON 示例，合成 1200 × 900 JPEG，按报告取得 338 × 328 的上下文。以覆盖整块的纯色候选验证 prepare → apply → 重用。相对准备阶段的底图，选区内有 32,042 个像素变化，蒙版零值区域无变化，原文件指纹未变。另测保护区、尺寸错误、偏移越界、底图与上下文变化、边缘匹配、扩图和候选文件替换。
+- 没有调用生成服务、上传私人图片或在用户设备上运行。纯色候选只检验合成约束，不验证生成质量或审美。对实际人像、头发、文字和建筑直线仍需人工检查。
+- 7.1 开发期间启动的 python -m unittest discover -s tests -v 通过原有 122 项，耗时 482.297 秒。其后新增的 8 项 test_photo_edit 和 1 项 test_retouch 均在专项中通过。当前共发现 131 项，分批验证。另按标准 discover 单独运行 test_photo_edit.py，8 项通过。

@@ -6,7 +6,7 @@
 
 已支持本地收料、抽样、素材记录、提案证据和分版本确认。Astra 负责看素材和写方案。CLI 本身不会调用云端模型。确认后可按[时间线手册](references/timeline.md)生成预览与 SDR 成片。已接入[审片、局部修订与工程打包](references/workflow.md)。创作审阅需由 Astra 实际观看和听审，脚本负责检测、定位和校验。
 
-[Phase 4.5 人像与照片](docs/PORTRAIT.md) 已提供开发版。Cloud 临时参考和参数导入见[一次性人像工作流](references/portrait-session.md)。使用 `python scripts/cutroom.py portrait-doctor` 离线检测可选能力。通过 [faces](references/faces.md) 分析单图与视频中的人像区域。通过[人物档案手册](references/profiles.md)管理本地偏好和临时参数，用 [retouch](references/retouch.md) 查看单张照片的原图和多档精修效果。 可按轨迹查看[单段视频精修预览](references/video-retouch.md)和回退记录。 [photos](references/photos.md) 支持独立照片原尺寸导出、统一调色、逐张覆盖和失败重试。Phase 7.1 新增 sRGB 精修配方、局部蒙版、降噪锐化、手动镜头校正、按人美颜和同源对比。
+[Phase 4.5 人像与照片](docs/PORTRAIT.md) 已提供开发版。Cloud 临时参考和参数导入见[一次性人像工作流](references/portrait-session.md)。使用 `python scripts/cutroom.py portrait-doctor` 离线检测可选能力。通过 [faces](references/faces.md) 分析单图与视频中的人像区域。通过[人物档案手册](references/profiles.md)管理本地偏好和临时参数，用 [retouch](references/retouch.md) 查看单张照片的原图和多档精修效果。 可按轨迹查看[单段视频精修预览](references/video-retouch.md)和回退记录。 [photos](references/photos.md) 支持独立照片原尺寸导出、统一调色、逐张覆盖和失败重试。Phase 7.1 新增 sRGB 精修配方、局部蒙版、降噪锐化、手动镜头校正、按人美颜和同源对比。Phase 7.2 支持[局部生成与扩图](references/photo-patches.md)，可从当前会话工具或用户文件取得候选，在本地校验并合成 PNG。
 
 [Phase 5.1 资源库](references/resources.md) 支持跨工程复用音乐、音效、字体、图片和视频。优先查本地，按需获取经过核对的 HTTPS 直链，打包时按记录决定能否复制原文件。
 
