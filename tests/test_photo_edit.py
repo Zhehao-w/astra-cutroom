@@ -184,3 +184,61 @@ class PhotoEdit(unittest.TestCase):
         with Image.open(good["file"]) as im:
             self.assertEqual(im.getpixel((30,30)),(128,112,96))
             self.assertEqual(im.getpixel((0,0)),(140,120,100))
+
+    def test_body_regions_and_protection(self):
+        # Two upright silhouettes, with horizontal reference lines at the joints.
+        src = np.zeros((340,200,3),np.uint8)
+        src[:,40:81] = 220
+        src[:,120:161] = 220
+        src[[20,320],:] = 130
+        Image.fromarray(src).save(self.src)
+        digest = photos.media.digest(self.src)
+        leg = dict(axis=[[60,20],[60,320]],radius=20,strength=1)
+        waist = dict(leg,axis=[[140,20],[140,320]],side="right")
+        item = dict(sha256=digest,body=dict(regions=[leg,waist]),edit=dict(review=[]))
+        output, = self.cli(item)
+        with Image.open(output["file"]) as im:
+            result = np.array(im)
+        self.assertLess(result[170,40,0],50)
+        self.assertLess(result[170,80,0],50)
+        self.assertLess(result[170,160,0],50)
+        self.assertTrue(np.array_equal(result[:,110:141],src[:,110:141]))
+        self.assertTrue(np.array_equal(result[:21],src[:21]))
+        self.assertTrue(np.array_equal(result[320:],src[320:]))
+        self.assertTrue(np.array_equal(result[:,0:20],src[:,0:20]))
+        self.assertTrue(np.array_equal(result[:,60],src[:,60]))
+        self.assertTrue(np.array_equal(result[276],result[64]))
+        self.assertEqual(self.cli(item)[0]["status"],"reused")
+        mask = np.zeros(src.shape[:2],np.uint8)
+        mask[:,30:55] = 255
+        Image.fromarray(mask).save(self.root/"protected.png")
+        item["body"]["protect"] = {"png":"protected.png"}
+        protected, = self.cli(item)
+        with Image.open(protected["file"]) as im:
+            self.assertTrue(np.array_equal(np.array(im)[:,:55],src[:,:55]))
+            self.assertLess(im.getpixel((80,170))[0],50)
+        Image.fromarray(255-mask).save(self.root/"protected.png")
+        again, = self.cli(item)
+        self.assertNotEqual(again["file"],protected["file"])
+        self.assertEqual(digest,photos.media.digest(self.src))
+
+    def test_body_axis_and_binding(self):
+        region = dict(axis=[[30,10],[70,50]],radius=10,strength=.8)
+        body = dict(regions=[region])
+        job = dict(sha256=photos.media.digest(self.src),body=body)
+        good,missing,wrong,short,large = self.cli(job,dict(body=body),dict(job,sha256="stale"),
+            dict(job,body=dict(regions=[dict(region,axis=[[3,4],[3,4]])])),
+            dict(job,body=dict(regions=[dict(region,strength=1.1)])),failed=4)
+        self.assertIn("sha256",missing["error"])
+        self.assertIn("source changed",wrong["error"])
+        self.assertIn("short",short["error"])
+        with Image.open(good["file"]) as im:
+            diff = (np.array(im)!=self.img).any(axis=2)
+        self.assertTrue(diff[23,57])
+        self.assertFalse(diff[30,50])
+        self.assertFalse(diff[15,75])
+        self.assertFalse(diff[:,90:].any())
+        region["strength"] = 0
+        bypass, = self.cli(job)
+        with Image.open(bypass["file"]) as im:
+            self.assertTrue(np.array_equal(np.array(im),self.img))

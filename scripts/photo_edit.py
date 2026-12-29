@@ -81,6 +81,59 @@ def selection(spec, rgb, base):
     return mask
 
 
+def reshape(image, body, base):
+    """Pull one or both contours toward a manually placed axis in upright pixels."""
+    rgb = np.array(image)
+    h,w = rgb.shape[:2]
+    require(max(w,h)<32767,"unsupported body warp size")
+    protected = selection(body["protect"],rgb,base) if "protect" in body else None
+    for region in body["regions"]:
+        fields(region,"axis radius strength side")
+        start,end = region["axis"]
+        x0,y0 = start
+        x1,y1 = end
+        x0,y0 = value(x0,0,w-1),value(y0,0,h-1)
+        x1,y1 = value(x1,0,w-1),value(y1,0,h-1)
+        length = float(np.hypot(x1-x0,y1-y0))
+        require(length>=8,"body axis too short")
+        radius = value(region["radius"],4,max(w,h))
+        strength = value(region["strength"])
+        side = region.get("side","both")
+        require(side in ("left","right","both"),"invalid body side")
+        if not strength:
+            continue
+        # Tangent follows the limb. The normal points right for a downward axis.
+        tx,ty = (x1-x0)/length,(y1-y0)/length
+        dx,dy = 2*radius*abs(ty),2*radius*abs(tx)
+        l,t = max(0,int(min(x0,x1)-dx)),max(0,int(min(y0,y1)-dy))
+        r,b = min(w,int(max(x0,x1)+dx)+2),min(h,int(max(y0,y1)+dy)+2)
+        sl = np.s_[t:b,l:r]
+        # The inverse map peaks at the outline. Limit short regions independently.
+        peak = strength*min(.18*radius,.06*length)
+        distance = None
+        if protected is not None:
+            distance = cv2.distanceTransform((protected[sl]==0).astype(np.uint8),cv2.DIST_L2,5)
+        src = rgb[sl].copy()
+        u = np.arange(l,r,dtype=np.float32)[None,:]
+        for row in range(t,b,256):
+            stop = min(row+256,b)
+            v = np.arange(row,stop,dtype=np.float32)[:,None]
+            along = ((u-x0)*tx+(v-y0)*ty)/length
+            across = ((u-x0)*ty-(v-y0)*tx)/radius
+            # Zero slope at both endpoints, centerline and outer support.
+            offset = peak*np.sin(np.pi*along.clip(0,1))**2
+            offset *= np.sign(across)*np.sin((np.pi/2)*abs(across).clip(0,2))**2
+            if side!="both":
+                offset[across<0 if side=="right" else across>0] = 0
+            safe = np.minimum(np.minimum(u,w-1-u),np.minimum(v,h-1-v))
+            if distance is not None:
+                safe = np.minimum(safe,distance[row-t:stop-t]-1)
+            offset *= np.clip(safe/max(1,3*peak),0,1)
+            rgb[row:stop,l:r] = cv2.remap(src,u-l+ty*offset,v-t-tx*offset,
+                                          cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
+    return Image.fromarray(rgb)
+
+
 def linear(x):
     return np.where(x<=.04045,x/12.92,((x+.055)/1.055)**2.4)
 

@@ -239,3 +239,7 @@ Cloud Linux 上以 scripts 和 tests 为 Python 搜索路径，运行 python -m 
 - 在 Cloud Linux x86_64、Python 3.12.14 上，原有 discover 131 项通过，新增 [test_cloud.py](../tests/test_cloud.py) 4 项通过。复跑 test_cloud、test_workflow、test_portrait_privacy 共 12 项通过。tools --check 列出 cloud。
 - 实测隔离安装 Pillow 13.0.0、NumPy 2.6.0、opencv-contrib-python 5.1.0.95、pillow-heif 1.9.0。用返回的解释器检查 JPEG、PNG、HEIF、照片读写和环境复用。另用已有 MediaPipe 与已核验权重运行 portrait 档 --smoke。FFmpeg 软件编码往返通过，NVENC 不可用。检测到 2 核 CPU 配额和 8192 MiB 内存上限，建议单任务运行。--remote 查询实际 GitHub main。
 - 以合成文件模拟已下载的 Drive 文件和元数据。验证容量预留、分批、同名不同内容、相同内容复用、指纹不符、文件损坏、拒绝覆盖和错误快照。视频恢复到新目录，补原件后重新查看提案，仍需用户确认。照片恢复后实际从 photos 导出 40 × 50 PNG。未读取私人 Drive，未测试真实云端上传、下载限制、重启后的连接状态或双平台实机。
+
+## 照片局部身形修饰
+
+Cloud Linux 运行 test_photo_edit、test_photos、test_retouch、test_faces、test_profiles、test_video_retouch 和 test_cloud，55 项通过。新增测试覆盖倾斜轴、双侧收窄、单侧收腹、端点、零强度、保护蒙版和缓存失效、原件绑定及异常参数。按照片手册示例替换源摘要，在 1200 × 1800 合成网格上用 photos 生成无损成品及两张对比图，保护框与腹部未选侧均无像素变化，原件摘要不变。本轮未修改私人照片，未验证真人衣纹、多人遮挡或用户设备。视频测试仅用于旧功能回归。

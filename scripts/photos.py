@@ -94,7 +94,7 @@ def portrait(path, image, chosen, controls, models, limit, boxes, people):
 
 
 def settings(defaults, item):
-    fields(item,OPTIONS+" id source faces sha256 size boxes people patch")
+    fields(item,OPTIONS+" id source faces sha256 size boxes people body patch")
     config = dict(format="png",quality=95,sdr=False)
     config.update(defaults)
     config.update(item)
@@ -116,6 +116,11 @@ def settings(defaults, item):
     faces = config.get("faces",[])
     require(isinstance(faces,list) and all(type(k) is int and k>0 for k in faces)
             and len(faces)==len(set(faces)),"choose distinct positive face IDs")
+    if "body" in config:
+        require(config.get("sha256"),"bind body regions to the source sha256")
+        fields(config["body"],"regions protect")
+        regions = config["body"]["regions"]
+        require(isinstance(regions,list) and regions,"provide body regions for this photo")
     people = config.get("people",{})
     require(isinstance(people,dict) and set(people)<=set(map(str,faces)),
             "people must refer to selected faces")
@@ -147,6 +152,14 @@ def export(path, out, config, models, base, digest):
         require(models is not None,"selected faces require --models")
         image = portrait(path,image,set(faces),config["controls"],models,config["size"],config["boxes"],
                          config.get("people"))
+    if "body" in config:
+        import cv2
+        import photo_edit
+        require(alpha is None,"body shaping requires an opaque RGB photo")
+        try:
+            image = photo_edit.reshape(image,config["body"],base)
+        except cv2.error as exc:
+            raise ValueError(f"body shaping failed: {exc}") from exc
     if "edit" in config:
         import cv2
         import photo_edit
@@ -216,6 +229,7 @@ def assets(base, config):
                 else:
                     visit(child)
     visit(config.get("edit"))
+    visit(config.get("body"))
     visit(config.get("patch"))
     return result
 
@@ -232,9 +246,9 @@ def one(item, defaults, base, directory, models):
     require(isinstance(config["source"],str) and config["source"],"expected a source path")
     path = (base/config["source"]).resolve(strict=True)
     digest = media.digest(path)
-    require(config.get("sha256",digest)==digest,"source changed, check face selection again")
+    require(config.get("sha256",digest)==digest,"source changed, check portrait selection again")
     inputs = assets(base,config)
-    advanced = "edit" in config or "people" in config or "patch" in config
+    advanced = any(k in config for k in ("edit","people","body","patch"))
     key = fingerprint(["photo-v2",digest,config,inputs] if advanced else ["photo-v1",digest,config])
     prefix = "photo-"+key+"-"
     name = "image."+config["format"]
