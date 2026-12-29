@@ -3,8 +3,11 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import test_intake
 from test_intake import ff
@@ -24,6 +27,23 @@ class Cloud(unittest.TestCase):
 
     def save(self,*items):
         self.inventory.write_text(json.dumps(dict(files=items)),encoding="utf8")
+
+    def test_portrait_requires_working_sface(self):
+        with patch.object(sys,"path",[str(test_intake.CLI.parent),*sys.path]):
+            import cloud
+            import portrait
+        checks = {k:{"status":"ok"} for k in ("JPEG","PNG","HEIF","landmarks","segments")}
+        args = SimpleNamespace(profile="portrait",models=self.root,smoke=False,remote=False)
+        with patch.object(cloud,"missing_modules",return_value={}), \
+             patch.object(cloud.media,"doctor",return_value={"missing":[]}), \
+             patch.object(portrait,"doctor",return_value={"checks":checks}):
+            for status in ("missing","failed","review","ok"):
+                checks["matching"] = {"status":status}
+                with self.subTest(status=status):
+                    self.assertEqual(cloud.check(args,self.root)["ready"],status=="ok")
+            args.profile = "photo"
+            checks["matching"] = {"status":"missing"}
+            self.assertTrue(cloud.check(args,self.root)["ready"])
 
     def test_video_setup_and_disk_budget(self):
         setup = self.cli("cloud","setup","--smoke")

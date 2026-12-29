@@ -4,6 +4,8 @@
 
 ## Phase 7.3 · 独立创作 Cloud
 
+修正 portrait 档漏判 SFace 的问题。用真实模型和合成空白图对照检查，SFace 缺失或损坏时 ready 为 false，三项模型正常时 ready 为 true 且 faces 可运行。普通 photo 档保持原要求。
+
 新增[创作线程启动与交接手册](../references/cloud.md)和 cloud 命令。按需配置环境，核对远端版本，按容量分批暂存并校验原件，保存和恢复轻量工程。已走通合成照片和待确认视频的跨目录恢复。原有 131 项与新增 4 项分批通过，详见[测试记录](TESTING.md)。真实 Drive 大文件上下行、新创作实例及用户设备仍待验证。
 
 ## Phase 7.2 · 局部生成与合成

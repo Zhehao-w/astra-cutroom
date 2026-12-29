@@ -119,7 +119,7 @@ def check(a,root):
         result["checks"] = {key:item["status"] for key,item in checks.items()}
         required = ["JPEG","PNG","HEIF"]
         if a.profile=="portrait":
-            required.extend(["landmarks","segments"])
+            required.extend(["landmarks","segments","matching"])
         if a.smoke:
             required.append("photo_io")
             if video:

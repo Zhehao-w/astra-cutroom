@@ -23,7 +23,7 @@ python scripts/cutroom.py -p ENV cloud setup --profile photo --smoke
 python scripts/cutroom.py -p ENV cloud setup --profile portrait --models MODELS --smoke
 ```
 
-只运行所需档位。默认 video 检查 FFmpeg 和 ffprobe。photo 检查 Pillow、pillow-heif、NumPy 和 OpenCV。portrait 包含照片、视频、MediaPipe、关键点和分割模型，不强制身份匹配。权重来源、大小、许可和指纹见[人像说明](../docs/PORTRAIT.md)。使用已获授权的模型目录，不自动下载模型。缺系统库时优先使用可用环境或隔离补齐，例如 Linux 上的 libGLESv2。缺 FFmpeg 时提供全局安装或隔离目录加入 PATH 的选择。一次新增下载合计超过 1 GB 先说明并取得同意。
+只运行所需档位。默认 video 检查 FFmpeg 和 ffprobe。photo 检查 Pillow、pillow-heif、NumPy 和 OpenCV。portrait 还需视频工具、MediaPipe、关键点、分割和 SFace 匹配模型。人像分析使用 SFace 进行镜头内跟踪，即使不建人物档案也需通过 matching 检查。权重来源、大小、许可和指纹见[人像说明](../docs/PORTRAIT.md)。使用已获授权的模型目录，不自动下载模型。缺系统库时优先使用可用环境或隔离补齐，例如 Linux 上的 libGLESv2。缺 FFmpeg 时提供全局安装或隔离目录加入 PATH 的选择。一次新增下载合计超过 1 GB 先说明并取得同意。
 
 check 只检测，只有 --remote 查询 origin/main。setup 先尝试当前解释器。缺包时才在 ENV 的 .venv-photo 或 .venv-portrait 创建或复查独立环境，安装对应的二进制包。只对自己创建的可信环境运行 setup。重试前处理安装错误。以返回的 python 路径执行下列命令，不能凭命令成功退出推断 ready 为真。检查 missing_packages、missing_tools、checks 与 smoke，硬件编码探测失败不妨碍已验证的 CPU 渲染。
 
