@@ -2,6 +2,10 @@
 
 **Phase 6 集成候选版。** 入口见 [SKILL.md](../SKILL.md)、[时间线手册](../references/timeline.md) 和 [调色手册](../references/grading.md)。Phase 1 基线 5895505，Phase 2 基线 9f23226，Phase 2.5 基线 15ae5b2。每阶段交付遵循 D17。
 
+## 照片创作指引
+
+[照片手册](../references/photos.md)和创作线程启动指令补充自由修图的逐张取舍。先在手机观看尺度比较完整原片与不同构图，再检查同构图局部细节。沿用已有配方、选人和生成授权流程。
+
 ## Phase 7.3 · 独立创作 Cloud
 
 修正 portrait 档漏判 SFace 的问题。用真实模型和合成空白图对照检查，SFace 缺失或损坏时 ready 为 false，三项模型正常时 ready 为 true 且 faces 可运行。普通 photo 档保持原要求。
