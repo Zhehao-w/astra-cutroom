@@ -47,6 +47,29 @@ def required_luts(draft):
     return {layer["lut"] for group in groups for layer in group if "lut" in layer}
 
 
+def export_state(p):
+    state = deepcopy(p)
+    state.pop("root", None)
+    state["tasks"] = {}
+    state["bundled"] = {}
+    state["issues"] = [{"path": Path(i["path"]).name, "error": "unreadable at scan"}
+                       for i in p["issues"]]
+    # Keep creative history, omit machine-specific failed tasks and disposable evidence.
+    state["renders"] = {}
+    state["screenings"] = {}
+    for n in state["notes"]:
+        n.pop("task", None)
+    return state
+
+
+def media_name(key,asset):
+    require(re.fullmatch("[0-9a-f]{64}", key), "invalid asset digest")
+    suffix = Path(asset["paths"][0]).suffix.lower()
+    require(suffix in media.MEDIA or (asset["kind"]=="font" and suffix in {".ttf",".otf",".ttc"}),
+            "unsupported bundled suffix")
+    return key+suffix
+
+
 def pack(p, folder, destination, exclusions):
     require(p["stage"] != "scanning", "finish scanning before packing")
     require(isinstance(exclusions, dict), "expected digest to retrieval instructions")
@@ -62,17 +85,7 @@ def pack(p, folder, destination, exclusions):
         info = item.get("resource")
         if info and not info["portable"]:
             exclusions.setdefault(key,info["origin"]+" — "+info["terms"])
-    state = deepcopy(p)
-    state.pop("root", None)
-    state["tasks"] = {}
-    state["bundled"] = {}
-    state["issues"] = [{"path": Path(i["path"]).name, "error": "unreadable at scan"}
-                       for i in p["issues"]]
-    # Keep creative history, omit machine-specific failed tasks and disposable evidence.
-    state["renders"] = {}
-    state["screenings"] = {}
-    for n in state["notes"]:
-        n.pop("task", None)
+    state = export_state(p)
     manifest = {"files": {}, "excluded": exclusions, "missing": []}
     luts = set()
     for digest, draft in state.get("timelines", {}).items():
@@ -100,11 +113,7 @@ def pack(p, folder, destination, exclusions):
             return True
 
         for key, asset in state["assets"].items():
-            require(re.fullmatch("[0-9a-f]{64}", key), "invalid asset digest")
-            suffix = Path(asset["paths"][0]).suffix.lower()
-            require(suffix in media.MEDIA or (asset["kind"]=="font" and suffix in {".ttf",".otf",".ttc"}),
-                    "unsupported bundled suffix")
-            name = key + suffix
+            name = media_name(key,asset)
             state["bundled"][key] = name
             if key in exclusions:
                 continue

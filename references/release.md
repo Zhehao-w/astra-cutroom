@@ -2,6 +2,8 @@
 
 在 Windows 11 和 Apple Silicon Mac 上各保留一份独立工作区。仓库、素材、工程、资源库、人像私有目录分别放置。日常无需跨机同步。
 
+独立创作 Cloud 的环境检查、隔离安装、Drive 收料、版本更新及换线程恢复见[远程工作手册](cloud.md)。
+
 ## 首次使用
 
 1. 取得仓库，记录 `git rev-parse HEAD`。让 Codex 在该目录读取 SKILL.md。无需安装 GUI。先检查 Codex 可用的 Python 3.10+，Windows 可用 `py -3`，Mac 可用 `python3`，以实际检查结果为准。

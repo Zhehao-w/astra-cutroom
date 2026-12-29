@@ -14,7 +14,7 @@ python scripts/cutroom.py -p "../工程" scan "../候选素材"
 python scripts/cutroom.py -p "../工程" status --verify
 ```
 
-以 doctor 的 missing、warnings 和具体编解码器为准。compiled_hwaccels 仅表示构建支持。GPU 为 null 表示未检测到信息。fonts 为字体查询结果，回退的 font_files_sample 不能保证中文字形。缺 Python、ffmpeg、ffprobe 时先查已有工具与路径，提供全局或隔离安装选择。本工具不自动安装软件。新增下载合计超过 1 GB 先征得同意。
+以 doctor 的 missing、warnings 和具体编解码器为准。compiled_hwaccels 仅表示构建支持。GPU 为 null 表示未检测到信息。fonts 为字体查询结果，回退的 font_files_sample 不能保证中文字形。缺 Python、ffmpeg、ffprobe 时先查已有工具与路径，提供全局或隔离安装选择。常规命令不会安装软件。仅显式使用[创作 Cloud](cloud.md)的 cloud setup 时按需隔离安装 Python 依赖。新增下载合计超过 1 GB 先征得同意。
 
 工程写入指定目录的 .cutroom/state.json，一次一个写入者。scan 递归扫描一个根目录，每次以该目录完整替换当前素材集合。移动后重新 scan 新根目录。按内容哈希归并相同文件，保留全部路径。同名替换使旧笔记退出搜索并撤销旧方案的活动状态。issues 需向用户说明。支持的后缀见 scripts/media.py 的 MEDIA，其他后缀、符号链接和隐藏工程目录不会作为候选导入。
 

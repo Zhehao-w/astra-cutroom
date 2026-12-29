@@ -20,6 +20,8 @@ def parser():
     root = argparse.ArgumentParser(description=__doc__)
     root.add_argument("-p", "--project", type=Path, default=Path.cwd())
     commands = root.add_subparsers(dest="command", required=True)
+    import cloud
+    cloud.register(commands.add_parser("cloud"))
     commands.add_parser("doctor").add_argument("--smoke",action="store_true")
     commands.add_parser("tools").add_argument("--check",action="store_true")
     import craft
@@ -295,6 +297,9 @@ def dispatch(a, p, folder, checkpoint):
 
 
 def main(a):
+    if a.command=="cloud":
+        import cloud
+        return cloud.dispatch(a)
     if a.command=="tools":
         import toolbox
         return dict(commands=a.registered,extensions=toolbox.catalog(a.check))

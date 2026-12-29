@@ -233,3 +233,9 @@ Cloud Linux 上以 scripts 和 tests 为 Python 搜索路径，运行 python -m 
 - 从[局部合成手册](../references/photo-patches.md)读取 JSON 示例，合成 1200 × 900 JPEG，按报告取得 338 × 328 的上下文。以覆盖整块的纯色候选验证 prepare → apply → 重用。相对准备阶段的底图，选区内有 32,042 个像素变化，蒙版零值区域无变化，原文件指纹未变。另测保护区、尺寸错误、偏移越界、底图与上下文变化、边缘匹配、扩图和候选文件替换。
 - 没有调用生成服务、上传私人图片或在用户设备上运行。纯色候选只检验合成约束，不验证生成质量或审美。对实际人像、头发、文字和建筑直线仍需人工检查。
 - 7.1 开发期间启动的 python -m unittest discover -s tests -v 通过原有 122 项，耗时 482.297 秒。其后新增的 8 项 test_photo_edit 和 1 项 test_retouch 均在专项中通过。当前共发现 131 项，分批验证。另按标准 discover 单独运行 test_photo_edit.py，8 项通过。
+
+## Phase 7.3 创作 Cloud
+
+- 在 Cloud Linux x86_64、Python 3.12.14 上，原有 discover 131 项通过，新增 [test_cloud.py](../tests/test_cloud.py) 4 项通过。复跑 test_cloud、test_workflow、test_portrait_privacy 共 12 项通过。tools --check 列出 cloud。
+- 实测隔离安装 Pillow 13.0.0、NumPy 2.6.0、opencv-contrib-python 5.1.0.95、pillow-heif 1.9.0。用返回的解释器检查 JPEG、PNG、HEIF、照片读写和环境复用。另用已有 MediaPipe 与已核验权重运行 portrait 档 --smoke。FFmpeg 软件编码往返通过，NVENC 不可用。检测到 2 核 CPU 配额和 8192 MiB 内存上限，建议单任务运行。--remote 查询实际 GitHub main。
+- 以合成文件模拟已下载的 Drive 文件和元数据。验证容量预留、分批、同名不同内容、相同内容复用、指纹不符、文件损坏、拒绝覆盖和错误快照。视频恢复到新目录，补原件后重新查看提案，仍需用户确认。照片恢复后实际从 photos 导出 40 × 50 PNG。未读取私人 Drive，未测试真实云端上传、下载限制、重启后的连接状态或双平台实机。
