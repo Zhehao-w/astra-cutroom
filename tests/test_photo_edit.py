@@ -75,6 +75,38 @@ class PhotoEdit(unittest.TestCase):
                       dict(color=[128,120,100,55]),dict(polygon=[[1,1],[5,1],[5,8]])]:
             self.assertTrue(pe.selection(shape,self.img,self.root).any())
 
+    def test_skin_layer_and_optional_reference(self):
+        original = (190,160,125)
+        Image.new("RGB",(110,70),original).save(self.src)
+        def job(**skin):
+            layer = dict(mask=dict(box=[15,10,80,60]),skin=skin)
+            return dict(edit=dict(layers=[layer]))
+        def sample(item):
+            result, = self.cli(item)
+            with Image.open(result["file"]) as im:
+                self.assertEqual(im.getpixel((10,30)),original)
+                return im.getpixel((30,30))
+        color = sample(job(deyellow=.6,rosy=.5,radiance=.4))
+        self.assertGreater(color[0],original[0])
+        self.assertGreater(color[2],original[2])
+        def reference(bg,patch):
+            im = Image.new("RGB",(70,40),bg)
+            im.paste(patch,(10,10,25,25))
+            im.save(self.root/"ref.png")
+        opts = dict(reference="ref.png",sample=[10,10,25,25],match=.7)
+        reference("blue",(215,168,163))
+        first = sample(job(**opts))
+        self.assertGreater(first[2],original[2])
+        self.assertLess(abs((np.array(first)-original) @ [.299,.587,.114]),1)
+        self.assertEqual(self.cli(job(**opts))[0]["status"],"reused")
+        reference("green",(215,168,163))
+        self.assertEqual(sample(job(**opts)),first)
+        reference("green",original)
+        self.assertEqual(sample(job(**opts)),original)
+        reference("green","white")
+        self.cli(job(**opts),job(match=.5),job(rosy=2),job(reference="ref.png"),
+                 job(sample=[1,1,4,4],deyellow=.3),failed=5)
+
     def test_detail_color_and_repair(self):
         rgb = self.img.copy()
         pe.detail(rgb,dict(luma=.9,chroma=.9))

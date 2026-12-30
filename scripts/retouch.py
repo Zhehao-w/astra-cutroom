@@ -13,6 +13,7 @@ import face_analysis
 import media
 import portrait_privacy
 import profiles
+import skin_tone
 from timeline import require
 
 EYES = ((33,160,158,133,153,144), (362,385,387,263,373,380))
@@ -73,6 +74,11 @@ def render_patch(rgb, pts, mask, values, shine=0):
         diff = median-base
         spot = np.clip((diff.mean(axis=2)-3)/15,0,1)
         add(skin*spot*knobs["blemish"]*.8,diff)
+
+    if knobs["evenness"]:
+        add(skin*knobs["evenness"],skin_tone.even(base,skin,width))
+    if knobs["deyellow"] or knobs["rosy"] or knobs["radiance"]:
+        add(skin,skin_tone.correction(result,knobs))
 
     lum = base.mean(axis=2)
     if shine:

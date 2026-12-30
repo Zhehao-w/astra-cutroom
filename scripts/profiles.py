@@ -13,7 +13,8 @@ from portrait import MODELS
 from timeline import fingerprint, require
 
 CONTROLS = ("smooth", "blemish", "light", "warmth", "under_eye", "teeth", "eyes",
-            "jaw", "jaw_angle", "cheek", "chin_width", "chin_length", "nose", "lips", "blush", "brows")
+            "jaw", "jaw_angle", "cheek", "chin_width", "chin_length", "nose", "lips", "blush", "brows",
+            "deyellow", "rosy", "radiance", "evenness")
 SIGNED = {"light", "warmth", "eyes", "jaw", "jaw_angle", "cheek", "chin_width", "chin_length", "nose"}
 FORMAT = "cutroom-look-v1"
 SCHEMA = "cutroom-private-v1"

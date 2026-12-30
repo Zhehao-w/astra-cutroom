@@ -243,3 +243,9 @@ Cloud Linux 上以 scripts 和 tests 为 Python 搜索路径，运行 python -m 
 ## 照片局部身形修饰
 
 Cloud Linux 运行 test_photo_edit、test_photos、test_retouch、test_faces、test_profiles、test_video_retouch 和 test_cloud，55 项通过。新增测试覆盖倾斜轴、双侧收窄、单侧收腹、端点、零强度、保护蒙版和缓存失效、原件绑定及异常参数。按照片手册示例替换源摘要，在 1200 × 1800 合成网格上用 photos 生成无损成品及两张对比图，保护框与腹部未选侧均无像素变化，原件摘要不变。本轮未修改私人照片，未验证真人衣纹、多人遮挡或用户设备。视频测试仅用于旧功能回归。
+
+## 肤色与肤质
+
+- Cloud Linux。按模块重新运行全部 18 个 test_*.py，141 项通过。合成测试覆盖无参考去黄与红润、亮部与深阴影保护、皮肤细纹、保护区隔离、逐人覆盖、局部参考忽略背景、样片内容变化触发重算和无效取样拒绝。使用 4032 × 3024 合成 PNG 验证手册局部层示例，跨分块结果连续，蒙版外抽样不变。
+- 真实模型 portrait-doctor --smoke 八项通过。使用环境内 Matplotlib 自带的 512 × 600 人像样片运行 profile check、retouch --compare 和 photos，未提供外部参考。实际查看三档预览，原片指纹未变，提议版与同尺寸 PNG 导出逐通道最大差 1（8 位）。另取一组仅含旧参数的配方，在 ffdbd9e 与本版导出的像素完全一致。
+- 未在 Windows、M2 Mac 上实测，未用私人素材校准新参数。实拍多种光线下的审美取舍与视频时序表现仍待复核。

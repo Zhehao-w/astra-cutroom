@@ -54,7 +54,7 @@ python scripts/cutroom.py photos plan.json NEW_OUTPUT --models MODEL_DIRECTORY
 
 - **脸型和瘦脸**　分开调整 cheek、jaw、jaw_angle、chin_width 与 chin_length。检查下颌两侧的连续性、下巴朝向和微笑时的脸颊。收脸不必同时拉长下巴。
 - **眼睛和唇色**　eyes 正值放大眼部，lips 增强唇色。检查眼镜边缘、瞳孔、眯眼表情、唇线和露齿区域。需要特定唇色时可在准确唇部蒙版内另做局部调色。
-- **美白、磨皮和气色**　light 负责皮肤提亮，warmth 调整偏色。按需搭配 smooth、blemish、under_eye、blush 与逐人的 shine。用局部调色协调脖颈和手臂。保留光照方向、肤质、个人标志与五官边缘。
+- **美白、磨皮和气色**　见[肤色与肤质](#肤色与肤质)。先分开看肤色与纹理，再检查整体光影。
 - **瘦腿、收腰和收腹**　Astra 看图后为目标人物单独放置形变轴。每条腿分开，大腿和小腿可分段，避开膝盖和脚踝。侧身腹部可只收一边。手臂贴身、衣纹交叠或背景有栏杆时，先保护再检查。无法清楚分开就放弃该处形变。
 
 以下是单张 item 的示例。先换成原片的 SHA-256 和实际坐标。可从已有照片回执的 source_sha256 或 cloud stage 的 sha256 取得指纹。body 不能放入 defaults，不使用人物档案，也不要求画面里有可识别的脸。
@@ -78,6 +78,29 @@ python scripts/cutroom.py photos plan.json NEW_OUTPUT --models MODEL_DIRECTORY
 - axis 是旋正原片上沿肢体或躯干中心的两个 [x,y] 像素点，相距至少 8 像素。radius 是轴到目标轮廓的距离，至少 4 像素。力度在轴中段、距轴约一个 radius 的位置最强，向两端、轴心和两倍半径外衰减至零。strength 为 0–1，0 关闭该处。side 默认为 both，轴从上往下时 left 和 right 分别为画面左、右侧。
 - body.protect 复用[照片蒙版](#蒙版)，非零像素不参与身形形变，附近逐渐减弱。按列表顺序处理各区域，避免反复叠加。执行顺序为面部美颜、身形调整、edit.protect 原片局部恢复、调色与构图。保护身形不妨碍后面的整体调色。
 - 仅用于不透明的静态照片。没有自动人体识别或视频跟踪。重点复查四肢关节、衣纹、发丝、手指、同伴及背景直线。有弯折、重影或比例不协调时减弱、改轴或撤销该区域。
+
+## 肤色与肤质
+
+已授权自由美颜的照片，默认追求白皙红润、细腻通透的观感。可以参考佳能人像 JPEG 中自然偏粉的肤色。尊重用户指定风格、人物本身的肤色差异和现场光线，保留夕阳暖意、逆光层次与鼻梁、颧骨的自然光泽。无参考图时直接从原片开始，无需另找样片。
+
+1. **先看光线**　先判断偏黄、偏灰还是曝光不足。大幅调色时可用 grade.skin 减轻全局调色对皮肤的影响。全局调色在面部处理之后，务必检查最终画面。
+2. **分开调整**　用 radiance 提亮中间调，接近高光时自动减弱。deyellow 减轻黄气，rosy 增加血色，原本就红润的区域少加红。局部再按需调 blush 和 lips。避免叠加过多 light、warmth 或用强 shine 压平皮肤反光。
+3. **放大看质感**　用 evenness 柔化局部色斑与明暗不均，保留毛孔和立体感。再按需要加 smooth、blemish、under_eye。放大检查发际、眼周、嘴角与痣。回到手机尺寸看脸颈是否脱节、是否偏粉或发灰，逐人调整。
+4. **协调其他皮肤**　需要时在 edit.layers 中给颈肩、手臂、手等单独画羽化蒙版，避开衣物、头发、其他人物和背景。按各处受光调节强度。蒙版只限定位置，不会自动识别身体皮肤。对脸部做第二次局部处理时，避开眼眉和嘴唇，注意和前面的 controls 是否重复。
+
+以下是无参考图的 look.json 试算起点。四项新参数均为 0–1，省略或设 0 关闭。仍按逐张选人流程使用，旧配方不会自动加效果。
+
+```json
+{"format":"cutroom-look-v1","controls":{"evenness":0.55,"smooth":0.26,"deyellow":0.4,"rosy":0.46,"radiance":0.4,"lips":0.15}}
+```
+
+照片局部层示例，放进 edit.layers。把示例蒙版换成实际选区。skin 支持上面的三个肤色参数，evenness 依赖脸宽，只用于面部 controls。
+
+```json
+{"mask":{"png":"neck.png","feather":10},"skin":{"deyellow":0.32,"rosy":0.25,"radiance":0.22},"opacity":0.8}
+```
+
+**可选的局部参考**　有满意的样片时，可给上述层使用 `"skin":{"reference":"portrait.jpg","sample":[100,120,132,152],"match":0.4}`。选同类光照下的干净皮肤，sample 是参考图旋正后的像素框。参考图需为不透明 SDR。目标在该层蒙版值 ≥ 128 的区域取样，两边各需至少 16 个有效像素，避开过曝、死黑及彩妆。比较两侧红、蓝通道相对亮度的偏差中位数，限制校色幅度，match 为 0–1，默认 0.5。可再组合三个肤色参数。光线差异太大时直接按原图调。整图 edit.reference 会受背景影响，避免用它匹配单独的肤色。
 
 ## 色彩与隐私
 
@@ -120,7 +143,7 @@ python scripts/cutroom.py photos plan.json NEW_OUTPUT --models MODEL_DIRECTORY
 1. EXIF 旋正、ICC 转换、按已核验的 faces 精修。可在单张 item 放 `"people":{"1":{"controls":{"smooth":0.2},"shine":0.3}}`，仅对选中编号覆盖通用 controls。shine 在 0–1 内压低皮肤亮部。先保留真实肤质、痣与表情，按需使用 edit.protect 蒙版恢复美颜前局部，随后仍参与全局调色。对轮廓调整通过同源局部图核对下巴、发际和背景直线。
 2. edit.neutral 指向中性灰采样框。edit.reference 为普通 SDR 参考图路径，match 取 0–1，默认 0.35。仅以缩略图的线性 RGB 均值估计曝光和色偏，各步增益限于 0.5–2，构图差异大时手动调色。grade 使用 sRGB 线性光曝光，增益、曲线等在浮点计算后按层落到 8 位。除原参数外，blacks、whites 取 -1 至 1，split.shadows 和 split.highlights 各为三个 -0.5 至 0.5 的 RGB 偏移。mix 同时影响中性灰和参考匹配。edit.cube 可接归一化 SDR .cube 文件，尺寸 2–65。路径均相对清单。
 3. edit.detail 可分别指定 luma、chroma 双边降噪和 dehaze 去雾（0–1），texture、clarity（-1 至 1），sharpen（0–3）、radius（0.3–8 像素）及 threshold（0–255）。去雾假设中性雾色，逆光和天空先小范围试。降噪、锐化按交付像素检查毛发、噪点与光晕。
-4. edit.layers 按顺序处理，每层给 mask 和至少一项 heal、grade、detail，可加 opacity（0–1）。heal 用附近像素填补小尘点，半径 1–20 像素。大片缺失、复杂纹理不要直接套用。每层只在蒙版内写回。
+4. edit.layers 按顺序处理，每层给 mask 和至少一项 heal、grade、[skin](#肤色与肤质)、detail（按此顺序执行），可加 opacity（0–1）。heal 用附近像素填补小尘点，半径 1–20 像素。大片缺失、复杂纹理不要直接套用。每层只在蒙版内写回。
 5. edit.geometry 可用 corners 给出从左上开始顺时针的四个源像素点，按对边平均长度拉正。radial 为 -0.25 至 0.25 的手动径向系数，按中心到角点距离归一化，正值从更靠外的位置取样。rotate 为逆时针角度（±360），自动居中裁掉无效边缘。合并一次双线性采样，再按 flip 水平或垂直翻转（horizontal 或 vertical）。aspect 给宽高比，anchor 给两个 0–1 的剩余空间分配比例，默认居中。最后才执行 item.crop，此时坐标在已变换图上。无镜头数据库，不自动推断相机参数。
 6. edit.review 为最多 8 个最终成图坐标框。空数组也会输出 review-0.png 总览，其他编号为原像素局部。左边是相同构图的原片，右边是编码前的精修。receipt.json 的 luma 记录黑白端点像素数。检查最终编码文件，特别是 JPEG 和 HEIC。清单、蒙版、对比图和报告留在私人工作目录。
 

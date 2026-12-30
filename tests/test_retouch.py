@@ -46,6 +46,46 @@ class Retouch(unittest.TestCase):
         self.assertFalse(change[self.faces[0]["skin"]==0].any())
         self.assertTrue(np.array_equal(self.base,original))
 
+    def test_reference_free_color_and_rolloff(self):
+        original = np.full_like(self.base,[195,161,128])
+        original[95:100] = 250
+        original[105:110] = 12
+        original[112:115] = [180,155,170]
+        def apply(**settings):
+            return r.process(original,self.faces,{1,2},{},{"1":{"controls":settings}})
+        clean = apply(deyellow=1)
+        self.assertGreater(clean[80,80,2],145)
+        np.testing.assert_array_equal(clean[113,80],original[113,80])
+        rosy = apply(rosy=1)
+        self.assertGreater(rosy[80,80,0],195)
+        self.assertLess(rosy[80,80,1],161)
+        for corrected in (clean,rosy):
+            change = corrected[80,80].astype(float)-original[80,80]
+            self.assertLess(abs(change @ [.299,.587,.114]),1)
+        bright = apply(radiance=1)
+        self.assertGreater(bright[80,80,0],215)
+        self.assertLess(bright[96,80,0],255)
+        out = apply(deyellow=.6,rosy=.5,radiance=.5,evenness=.8)
+        np.testing.assert_array_equal(out[107],original[107])
+        protected = self.faces[0]["skin"]==0
+        np.testing.assert_array_equal(out[protected],original[protected])
+        for key in ("deyellow","rosy","radiance","evenness"):
+            with self.assertRaises(ValueError):
+                apply(**{key:1.1})
+
+    def test_evenness_preserves_detail_and_excludes_protected_colors(self):
+        original = np.full_like(self.base,[178,152,135])
+        original[:,::2] += 6
+        original[78:83,78:83,1] -= 18
+        def apply():
+            return r.process(original,self.faces,{1},{"evenness":1})
+        out = apply()
+        self.assertGreater(out[80,80,1],original[80,80,1]+4)
+        self.assertGreaterEqual(int(out[90,80,0])-out[90,81,0],5)
+        protected = self.faces[0]["skin"]==0
+        original[protected] = [0,255,0]
+        np.testing.assert_array_equal(apply()[~protected],out[~protected])
+
     def test_per_person_skin_highlights(self):
         original = np.full_like(self.base,235)
         people = {"1":{"shine":.8},"2":{"controls":{"light":0}}}
@@ -136,7 +176,8 @@ class Retouch(unittest.TestCase):
             Image.fromarray(self.base).save(photo,exif=exif)
             before = photo.read_bytes()
             plan = root/"plan.json"
-            variants = r.profiles.variants_for({"light":.2},{"smooth":.45})
+            variants = r.profiles.variants_for({"light":.2},{"smooth":.45,"evenness":.5,
+                                                "rosy":.5,"deyellow":.4,"radiance":.3})
             plan.write_text(json.dumps({"options":variants}))
             args = SimpleNamespace(photo=photo,models=root,directory=root/"out",face=[1],
                                    compare=True,size=960,look=plan)

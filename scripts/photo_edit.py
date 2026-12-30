@@ -4,6 +4,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 import grade
+import skin_tone
 from grade import value
 from timeline import fields, integer, require
 
@@ -299,6 +300,28 @@ def blend(rgb, result, mask, opacity=1):
         rgb[sl] = byte(rgb[sl]+delta*(mask[sl,:,None]*np.float32(opacity/255)))
 
 
+def skin_layer(rgb, mask, options, base, decode):
+    colors = ("deyellow","rosy","radiance")
+    fields(options," ".join(colors)+" reference sample match")
+    knobs = {k:value(options[k]) for k in colors if k in options}
+    offset = (0.,0.)
+    if "reference" in options:
+        ref,alpha,_ = decode(base/options["reference"],False)
+        require(alpha is None,"use an opaque skin reference")
+        sample = ref.crop(rect(options.get("sample"),ref.size))
+        source = skin_tone.chroma(np.asarray(sample))
+        target = skin_tone.chroma(rgb[mask>=128])
+        offset = np.clip(source-target,-18,18)*value(options.get("match",.5))
+    else:
+        require(knobs and not ({"match","sample"} & options.keys()),
+                "provide skin controls or a reference with sample")
+    x,y,w,h = cv2.boundingRect(mask)
+    for row in range(y,y+h,256):
+        strip = rgb[row:min(row+256,y+h),x:x+w]
+        pixels = strip.astype(np.float32)
+        strip[:] = byte(pixels+skin_tone.correction(pixels,knobs,offset))
+
+
 def develop(image, edit, settings, base, decode, info, original):
     rgb = np.array(image)
     if "protect" in edit:
@@ -331,8 +354,8 @@ def develop(image, edit, settings, base, decode, info, original):
     layers = edit.get("layers",[])
     require(isinstance(layers,list),"expected photo layers")
     for layer in layers:
-        fields(layer,"mask grade detail heal opacity")
-        require(set(layer).intersection(("grade","detail","heal")),"empty layer")
+        fields(layer,"mask grade detail heal skin opacity")
+        require(set(layer).intersection(("grade","detail","heal","skin")),"empty layer")
         mask = selection(layer["mask"],rgb,base)
         require(mask.any(),"empty mask")
         opacity = value(layer.get("opacity",1))
@@ -342,6 +365,8 @@ def develop(image, edit, settings, base, decode, info, original):
             result = cv2.inpaint(rgb,mask,value(layer["heal"],1,20),cv2.INPAINT_TELEA)
         if "grade" in layer:
             tone(result,layer["grade"],np.float32(1))
+        if "skin" in layer:
+            skin_layer(result,mask,layer["skin"],base,decode)
         if "detail" in layer:
             detail(result,layer["detail"])
         blend(rgb,result,mask,opacity)
